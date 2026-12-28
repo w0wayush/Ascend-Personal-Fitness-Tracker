@@ -8,7 +8,7 @@
 } from "./coach-data";
 import { localAnswer } from "./coach-answers";
 import { validateDrafts } from "../netlify/functions/lib/guard.mjs";
-import { supplementEnabled } from "./model";
+import { coachCode, saveCoachCode, supplementEnabled } from "./model";
 import { coachEndpoint } from "./device";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Send, Sparkles } from "lucide-react";
@@ -26,8 +26,10 @@ import { PageTitle, Section, useApp } from "./ui";
 type Proposal = { id: string; note: string; date: string };
 class CoachError extends Error {
   retryable: boolean;
-  constructor(message: string, retryable: boolean) {
+  code?: string;
+  constructor(message: string, retryable: boolean, code?: string) {
     super(message);
+    this.code = code;
     this.retryable = retryable;
   }
 }
@@ -51,6 +53,8 @@ export function Coach() {
     [sending, setSending] = useState(""),
     [sent, setSent] = useState<Sent | null>(null),
     [remote, setRemote] = useState(false),
+    [code, setCode] = useState(""),
+    [askCode, setAskCode] = useState(false),
     [busy, setBusy] = useState(false),
     [listening, setListening] = useState(false),
     [lang, language] = useState("en-IN"),
@@ -58,6 +62,9 @@ export function Coach() {
     alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    coachCode()
+      .then((c) => alive.current && setCode(c || ""))
+      .catch(() => {});
     return () => {
       alive.current = false;
       speech.current?.abort();
@@ -70,7 +77,10 @@ export function Coach() {
     try {
       response = await fetch(coachEndpoint(), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(code ? { "X-Ascend-Code": code } : {}),
+        },
         body: JSON.stringify({ mode, ...content }),
         signal: AbortSignal.timeout(40000),
       });
@@ -84,9 +94,11 @@ export function Coach() {
     }
     if (!response.ok) {
       const j = await response.json().catch(() => ({}));
+      if (j.code === "access_denied") setAskCode(true);
       throw new CoachError(
         j.error || "Online coach returned HTTP " + response.status,
         j.retryable ?? response.status >= 500,
+        j.code,
       );
     }
     return response.json();
@@ -299,6 +311,45 @@ export function Coach() {
           />
           Use online AI for questions and logging
         </label>
+        {remote && (askCode || code) && (
+          <form
+            className="access"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const next = String(
+                new FormData(e.currentTarget).get("code") || "",
+              ).trim();
+              try {
+                await saveCoachCode(next);
+                setCode(next);
+                setAskCode(!next);
+                setAnswer(
+                  next
+                    ? "Access code saved on this device."
+                    : "Access code removed.",
+                );
+              } catch {
+                setAnswer("Could not save the access code.");
+              }
+            }}
+          >
+            <label>
+              Coach access code
+              <input
+                key={code}
+                name="code"
+                type="password"
+                autoComplete="off"
+                defaultValue={code}
+              />
+            </label>
+            <button className="secondary">Save code</button>
+            <small>
+              The code you set on your server. It stays on this device, out of
+              backups, and is sent only to your own coach address.
+            </small>
+          </form>
+        )}
         {remote && (
           <p>
             Online mode sends your text to the configured provider (Groq on this

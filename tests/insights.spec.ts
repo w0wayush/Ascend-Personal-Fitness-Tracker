@@ -156,6 +156,24 @@ test("after midnight the evening can still be logged to the right day", async ({
   page,
 }) => {
   await start(page, "home", "2026-12-27T14:30:00Z");
+  // Sunday's schedule is recorded just after the app opens; wait for it before moving on.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise((res) => {
+            const open = indexedDB.open("ascend-personal-os");
+            open.onsuccess = () => {
+              const r = open.result
+                .transaction("data")
+                .objectStore("data")
+                .get("state");
+              r.onsuccess = () => res(!!r.result?.history["2026-12-27"]);
+            };
+          }),
+      ),
+    )
+    .toBe(true);
   await page.clock.setSystemTime(new Date("2026-12-27T19:00:00Z")); // 00:30 Monday in India
   await page.reload();
   await expect(page.locator("main")).not.toContainText("Overdue");
@@ -241,10 +259,11 @@ test("large photos are reduced on the device before saving", async ({
       buffer: Buffer.from(photo, "base64"),
     });
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.locator(".thumb")).toBeVisible();
+  await page.locator(".thumb").scrollIntoViewIfNeeded();
+  await expect(page.locator(".thumb img")).toBeVisible();
   expect(
     await page
-      .locator(".thumb")
+      .locator(".thumb img")
       .evaluate((i: HTMLImageElement) => i.naturalWidth),
   ).toBe(1600);
 });

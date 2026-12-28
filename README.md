@@ -77,6 +77,7 @@ Safari, Home Screen installs and native apps can have separate storage. To move 
 | `src/organize.tsx` | Recurring routines, care guide, supplement review, calendar, inventory, backup and settings |
 | `src/tracking.tsx` | Nutrition, training, recovery, check-ins, comparison and analytics |
 | `src/insights.ts`, `src/plan.tsx` | On-device history analysis, suggested plan changes, approval, plan history and undo |
+| `src/PrivatePhoto.tsx` | Loads a stored photo when it is about to be seen |
 | `src/Trends.tsx` | Trend charts, drawn without a chart library |
 | `src/amounts.ts`, `src/AmountReview.tsx` | On-device reading of typed amounts and their review list |
 | `src/photo.ts` | Reduces camera photos and drops their location data before saving |
@@ -96,7 +97,16 @@ Deploy the repository to the existing Netlify site to retain its web origin. The
 | --- | --- |
 | `GROQ_API_KEY` | Server-side only (Netlify function environment). Preferred provider; default model `openai/gpt-oss-120b` (override with `GROQ_MODEL`). Never a Vite variable and never in the iOS bundle. |
 | `OPENAI_API_KEY` | Server-side only. Used when no Groq key is set, when `ASCEND_PROVIDER=openai`, or automatically as a fallback when Groq is rate-limited or unavailable. On Netlify it does not need to be set: Netlify AI Gateway injects `OPENAI_API_KEY` and `OPENAI_BASE_URL`, and the function uses them. Set `ASCEND_PROVIDER=groq` to disable the fallback. Requests send `store: false`. Default model `gpt-4o-mini` (`OPENAI_MODEL`). |
+| `ASCEND_ACCESS_CODE` | Server-side only, required on a deployed site. A private code of at least 16 characters. Without it the online coach stays off. Enter the same code once per device in AI Coach. It is not needed for `npm run dev` or `npm run preview` on this computer. |
 | `VITE_AI_ORIGIN` | Optional public HTTPS origin of your Netlify site for a native build with online AI. Set before `npm run ios:sync`. The hosted web app uses its own origin. |
+
+Generate an access code with:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
+```
+
+Set it as `ASCEND_ACCESS_CODE` in the Netlify site’s environment variables and redeploy. The app asks for it the first time the online coach refuses a request, keeps it on that device only, and leaves it out of backups.
 
 The user explicitly enables online AI. Questions send the typed question and a limited daily summary. Parsing first reads amounts of food, water, sleep and weight on the device, then sends the remaining text, date and allowed activity IDs and names. The server requests `store: false`, has a per-IP rate-limit configuration, and never receives local photos through the coach interface. The provider’s own data handling terms still apply. Device or browser speech recognition can use its own speech service. On devices without web speech recognition, use iOS keyboard dictation.
 
@@ -108,7 +118,7 @@ npx playwright install chromium webkit
 npm test
 ```
 
-The tests cover all ten destinations under a light system preference at 320, 390 and 430 CSS pixels, profile editing, overflow checks, legacy import, restarts, calendar recurrence, active-ingredient spacing, inventory changes, supplement review, food and fitness logs, photo comparison, backup and invalid restore, offline reload and explicit coach approval. Twelve server tests exercise the provider contract, retries, error classes, the reply guard (invented, uncertain and mis-dated drafts are dropped) and the supplement safety note. Ten more in `scripts/insights.test.mjs` cover the suggestion rules, and eight in `scripts/amounts.test.mjs` cover typed amounts. `scripts/live-coach.mjs <origin>` additionally checks a real provider with synthetic data only: English, Hinglish, a hedged statement and a Hindi nutrition question. Browser tests use isolated profiles without personal records.
+The tests cover all ten destinations under a light system preference at 320, 390 and 430 CSS pixels, profile editing, overflow checks, legacy import, restarts, calendar recurrence, active-ingredient spacing, inventory changes, supplement review, food and fitness logs, photo comparison, backup and invalid restore, offline reload and explicit coach approval. Thirteen server tests exercise the provider contract, retries, error classes, the reply guard (invented, uncertain and mis-dated drafts are dropped) and the supplement safety note. Ten more in `scripts/insights.test.mjs` cover the suggestion rules, and eight in `scripts/amounts.test.mjs` cover typed amounts. `scripts/live-coach.mjs <origin>` additionally checks a real provider with synthetic data only: English, Hinglish, a hedged statement and a Hindi nutrition question. Browser tests use isolated profiles without personal records.
 
 Web reminders require the app to be running. Native iOS schedules up to 60 upcoming pending alerts within 14 days and refreshes the queue when the app runs. Device settings control presentation. Testing on Windows covers the web runtime and synchronization of the iOS project. Signing, native notification delivery, share-sheet behavior, keyboard dictation and device installation require validation on an iPhone or Mac. Live provider responses require a configured deployment.
 
@@ -117,11 +127,13 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 30 of 30 unit and server-contract tests passed, and 51 of 52 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 31 of 31 unit and server-contract tests passed, and 61 of 62 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 
 Before any migration, the original workspace is copied to a snapshot (`pre-2.1`, `pre-2.1-final`) that is never overwritten; snapshots and the pre-restore copy are available in Settings. The upgrade keeps products you edited, never replaces a URL you verified yourself, adds no duplicate products, supplements or routines, and never approves a supplement. Online AI replies are re-validated on the device, shown as drafts, and saved only after you approve them. A disclosure under each coach reply lists exactly what was sent to the provider.
+
+Photos are stored as separate records next to the main workspace, so logging stays quick as photos add up. Photos saved by earlier versions move the first time the app opens, in a single all-or-nothing step. No extra snapshot is kept for this step, because it changes no image or field and a copy would double the space photos use. JSON exports still contain them.
 
 ### Still requires a real device or deployment
 
@@ -132,5 +144,5 @@ These cannot be proven on Windows and are not claimed as verified:
 - Share-sheet backup export and restore from Files on iOS.
 - Keyboard dictation and Web Speech input on iOS.
 - Real safe-area appearance on notch and Dynamic Island devices (WebKit emulation passes).
-- Deploying the server function with a provider key in the Netlify environment, then running `node scripts/live-coach.mjs https://<your-site>`.
+- Deploying the server function with a provider key in the Netlify environment, then running `node scripts/live-coach.mjs https://<your-site>` with `ASCEND_ACCESS_CODE` set in the terminal.
 - Medical review of B12, D3 and magnesium: they stay pending until you enter test results or confirm clinician guidance. Purchase URLs and prices are shown only when verified; check each before buying.

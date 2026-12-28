@@ -1,7 +1,7 @@
 import {defineConfig,loadEnv} from 'vite'
 import {readFileSync} from 'node:fs'
 import {parseEnv} from 'node:util'
-import handler from './netlify/functions/ascend-ai.mjs'
+import {handle} from './netlify/functions/lib/handler.mjs'
 export default defineConfig(({mode})=>{
  function attach(server){
  const local=loadEnv(mode,process.cwd(),'ASCEND_')
@@ -15,7 +15,7 @@ export default defineConfig(({mode})=>{
  server.middlewares.use('/api/coach',async(req,res)=>{
  if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host){res.writeHead(403).end();return}
  try{let data='';for await(const chunk of req){data+=chunk;if(data.length>64000){res.writeHead(413).end();return}}
- const result=await handler(new Request('http://localhost/api/coach',{method:req.method,headers:{'Content-Type':'application/json'},...(req.method==='POST'?{body:data}:{})}));res.writeHead(result.status,Object.fromEntries(result.headers));res.end(await result.text())
+ const result=await handle(new Request('http://localhost/api/coach',{method:req.method,headers:{'Content-Type':'application/json'},...(req.method==='POST'?{body:data}:{})}),{local:true});res.writeHead(result.status,Object.fromEntries(result.headers));res.end(await result.text())
  }catch{res.writeHead(502).end('Coach unavailable')}}
  )
  }

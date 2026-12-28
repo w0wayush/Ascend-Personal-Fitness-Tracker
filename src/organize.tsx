@@ -2,10 +2,9 @@ import { Supplements } from "./Supplements";
 import {
   lastExport,
   markExported,
-  read,
   supplementEnabled,
-  snapshot,
   snapshots,
+  withPhotos,
 } from "./model";
 import { native, enableAlerts, shareBackup } from "./device";
 import { useEffect, useRef, useState } from "react";
@@ -736,9 +735,16 @@ export function Settings() {
   }
   async function backup() {
     try {
-      await shareBackup(db);
+      const { data, missing } = await withPhotos(db);
+      await shareBackup(db, data);
       await markExported();
       setExported(new Date().toISOString());
+      if (missing)
+        toast(
+          missing +
+            (missing === 1 ? " photo" : " photos") +
+            " could not be read and is not in this backup.",
+        );
     } catch {
       toast("Backup export was cancelled or unavailable.");
     }
@@ -774,9 +780,7 @@ export function Settings() {
       ),
       action: "Restore backup",
       submit: async () => {
-        // The workspace being replaced is kept on this device so a mistaken restore can be undone.
-        await snapshot("pre-restore", await read());
-        await save((s) => Object.assign(s, data));
+        await save((s) => void Object.assign(s, data), { restoring: true });
         toast("Backup restored.");
       },
     });
@@ -875,7 +879,7 @@ export function Settings() {
                   className="secondary"
                   onClick={async () => {
                     try {
-                      await shareBackup(db, x.data);
+                      await shareBackup(db, (await withPhotos(x.data)).data);
                     } catch {
                       toast("Could not export this safety copy.");
                     }

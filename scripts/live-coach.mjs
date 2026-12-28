@@ -4,7 +4,13 @@ const url = new URL("/api/coach", process.argv[2] || "http://127.0.0.1:4175");
 async function call(body) {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      // Needed for a deployed site; the local preview does not ask for it.
+      ...(process.env.ASCEND_ACCESS_CODE
+        ? { "x-ascend-code": process.env.ASCEND_ACCESS_CODE }
+        : {}),
+    },
     body: JSON.stringify(body),
   });
   assert.equal(res.status, 200, "Provider HTTP " + res.status);

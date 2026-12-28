@@ -42,6 +42,7 @@ import {
   schedule,
   shift,
   totals,
+  withPhotos,
   type DB,
   type Mutate,
 } from "./model";
@@ -419,8 +420,8 @@ function Shell({ initial }: { initial: DB }) {
     asked = useRef(false),
     sent = useRef(new Set<string>()),
     channel = useRef<BroadcastChannel | null>(null);
-  const save: Mutate = useCallback(async (fn) => {
-    setDB(await change(fn));
+  const save: Mutate = useCallback(async (fn, options) => {
+    setDB(await change(fn, options));
     // Ask the browser not to evict local records. Silent in Safari and Chrome, once per launch.
     if (!asked.current && !native) {
       asked.current = true;
@@ -702,7 +703,9 @@ read()
             className="secondary"
             onClick={() =>
               rawState()
-                .then((x) => shareJson("ascend-raw-copy.json", x))
+                // Still export the records if the photos cannot be read.
+                .then((x) => withPhotos(x).catch(() => ({ data: x })))
+                .then(({ data: x }) => shareJson("ascend-raw-copy.json", x))
                 .catch(() => alert("The stored records could not be read."))
             }
           >
