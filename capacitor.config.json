@@ -1,0 +1,16 @@
+{
+  "appId": "app.ascend.personal",
+  "appName": "ASCEND",
+  "webDir": "dist",
+  "backgroundColor": "#0e1519",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0e1519",
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "presentationOptions": ["badge", "banner", "list"]
+    }
+  }
+}

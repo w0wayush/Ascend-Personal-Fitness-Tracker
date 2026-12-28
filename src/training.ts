@@ -1,0 +1,46 @@
+export const sessions: Record<string, [string, number, number, number][]> = {
+  "Monday — Upper A": [
+    ["Incline dumbbell press", 3, 8, 12],
+    ["Chest-supported row", 3, 8, 12],
+    ["Neutral-grip lat pulldown", 3, 10, 12],
+    ["Cable lateral raise", 3, 12, 15],
+    ["Biceps curl", 2, 10, 15],
+    ["Triceps pushdown", 2, 10, 15],
+  ],
+  "Tuesday — Lower": [
+    ["Squat or leg press", 3, 8, 12],
+    ["Romanian deadlift", 3, 8, 10],
+    ["Leg curl", 3, 10, 15],
+    ["Split squat", 2, 8, 10],
+    ["Calf raise", 3, 12, 15],
+    ["Dead bug", 3, 8, 12],
+  ],
+  "Wednesday — Recovery": [
+    ["Easy walk (minutes)", 1, 20, 30],
+    ["Gentle mobility (minutes)", 1, 10, 15],
+  ],
+  "Thursday — Upper B": [
+    ["Machine chest press", 3, 8, 12],
+    ["Seated cable row", 3, 8, 12],
+    ["Lat pulldown", 3, 10, 12],
+    ["Rear delt fly", 3, 12, 15],
+    ["Lateral raise", 2, 12, 15],
+    ["Hammer curl", 2, 10, 12],
+  ],
+  "Friday — Lower + core": [
+    ["Leg press", 3, 10, 12],
+    ["Hip thrust", 3, 10, 12],
+    ["Hamstring curl", 3, 10, 15],
+    ["Leg extension", 2, 10, 15],
+    ["Calf raise", 3, 12, 15],
+    ["Side plank (seconds)", 3, 20, 40],
+  ],
+  "Saturday — Light calisthenics": [
+    ["Scapular control drill", 2, 8, 12],
+    ["Assisted pull-up", 2, 5, 8],
+    ["Controlled push-up", 2, 6, 12],
+    ["Support hold (seconds)", 2, 10, 20],
+    ["Mobility (minutes)", 1, 10, 15],
+  ],
+  "Sunday — Rest": [["Optional easy walk (minutes)", 1, 20, 30]],
+};
