@@ -217,7 +217,7 @@ test("supplements gated, coach proposals editable and explicit", async ({
   await route(page, "ai-coach");
   const input = page.getByLabel("Question or daily update");
   await input.fill("I took 3 grams of creatine.");
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await expect(
     page.getByRole("combobox", { name: "Activity", exact: true }),
   ).toHaveValue("supp");
@@ -228,7 +228,7 @@ test("supplements gated, coach proposals editable and explicit", async ({
   ).toBeVisible();
   await route(page, "ai-coach");
   await input.fill("I took 3 grams of creatine.");
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await page
     .getByRole("textbox", { name: "Observation", exact: true })
     .fill("Taken after breakfast");

@@ -119,7 +119,9 @@ test.describe("online provider contract", () => {
     await page
       .getByLabel("Question or daily update")
       .fill("I finished morning skincare");
-    await page.getByText("Preview log").click();
+    await page
+      .getByRole("button", { name: /^(Mark my day|Log this)$/ })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Review proposed change" }),
     ).toBeVisible();

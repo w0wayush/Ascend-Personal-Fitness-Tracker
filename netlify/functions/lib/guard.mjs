@@ -125,5 +125,37 @@ export function validateDrafts({ drafts, questions = [], transcript, today, acti
   }
   return { drafts: kept, questions: [...new Set(asks)] }
 }
+/** “at 4”, “4:15”, “11 baje”, “noon”: the text says when something happened. */
+export const CLOCK = /\b\d{1,2}[:.][0-5]\d\b|\b\d{1,2}\s*(?:[ap]\.?\s?m\b|baje|o['’]?clock)|\b(?:at|around|by|from|till|until)\s+\d{1,2}\b|\bnoon\b|\bmidnight\b|बजे/iu
+const said = (note, time) => {
+  const h = +time.slice(0, 2), m = +time.slice(3)
+  if (/noon/iu.test(note) && h === 12 && !m) return true
+  if (/midnight/iu.test(note) && !h && !m) return true
+  // The other half of the day must not be stated alone.
+  const am = /\d\s*a\.?\s?m\b/iu.test(note), pm = /\d\s*p\.?\s?m\b/iu.test(note)
+  if ((am && !pm && h >= 12) || (pm && !am && h < 12)) return false
+  if (/half|quarter|sadhe|sava|paune|साढ़े|सवा|पौने/iu.test(note)) return m % 15 === 0
+  return [...note.matchAll(/(?<![\d:.-])(\d{1,2})(?:[:.]([0-5]\d))?(?![\d-])/g)].some((x) => +x[1] < 25 && +x[1] % 12 === h % 12 && +(x[2] || 0) === m)
+}
+// A dictated day, read by the online model. It may work out which activity is meant, but the words, the
+// time and the date must all be the user's own. Everything kept is still reviewed before it is saved.
+export function validateDay({ drafts, transcript, today, activities, max = 24 }) {
+  const text = String(transcript || '').toLowerCase()
+  const stated = [today, ...(LAST_NIGHT.test(text) ? [shiftDay(today, -1)] : []), ...(text.match(/\b\d{4}-\d{2}-\d{2}\b/g) || [])]
+  // Going to bed is often reported with the morning after it.
+  const nights = [...stated, ...stated.map((d) => shiftDay(d, -1))]
+  const kept = []
+  for (const d of Array.isArray(drafts) ? drafts : []) {
+    const note = typeof d?.note === 'string' ? d.note.trim() : ''
+    const activity = activities.find((a) => a.id === d?.id && a.date === d?.date)
+    if (!note || !activity || activity.id === 'note' || activity.id.startsWith('step/') || !text.includes(note.toLowerCase())) continue
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time || '') || !said(note, d.time) || isUncertain(note)) continue
+    if (!(['sleep', 'wind'].includes(activity.id) ? nights : stated).includes(d.date)) continue
+    // Supplements are never inferred: the user has to name them.
+    if (activity.id.startsWith('supp') && !evidenceFor(activity.id, activity.title)?.test(note)) continue
+    if (kept.length < max && !kept.some((x) => x.id === d.id && x.date === d.date)) kept.push({ id: d.id, date: d.date, time: d.time, note })
+  }
+  return kept
+}
 export const withSafetyNote = (answer) =>
   FORBIDDEN_SUPPLEMENTS.test(answer) && !answer.includes(FORBIDDEN_NOTE.trim()) ? answer + '\n\n' + FORBIDDEN_NOTE.trim() : answer

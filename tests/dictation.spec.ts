@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+// The offline worker would answer before the stand-in replies below.
+test.use({ serviceWorkers: "block" });
 // A stand-in for the phone's speech engine. Real microphones need a physical device.
 const start = async (page: Page, engine = true) => {
   await page.addInitScript((on) => {
@@ -43,14 +45,13 @@ test("a dictated day appears while speaking, is reviewed with its times and save
   await expect(box(page)).toHaveValue("on 28th December I woke up at");
   await say(
     page,
-    "on 28th December I woke up at 11:30 AM",
-    "started work at 12 PM went to gym at 8:30 PM and drank 500 ml water",
+    "on 28th December I woke up at 10:10 AM",
+    "started work at 11 AM went to gym at 7:40 PM and drank 500 ml water",
   );
   await page.getByRole("button", { name: "Stop" }).click();
-  await expect(page.getByText(/^Stopped listening/)).toBeVisible();
-  await page.getByRole("button", { name: "Preview log" }).click();
-  await expect(page.getByLabel("Wake & daylight time")).toHaveValue("11:30");
-  await expect(page.getByLabel("Work block time")).toHaveValue("12:00");
+  // The review opens by itself.
+  await expect(page.getByLabel("Wake & daylight time")).toHaveValue("10:10");
+  await expect(page.getByLabel("Work block time")).toHaveValue("11:00");
   await expect(page.getByLabel("Work block date")).toHaveValue("2026-12-28");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 700 });
@@ -85,7 +86,7 @@ test("a dictated day appears while speaking, is reviewed with its times and save
         };
       }),
   );
-  expect(saved).toEqual(["11:30", "20:30", 0.5]);
+  expect(saved).toEqual(["10:10", "19:40", 0.5]);
 });
 
 test("every dictation failure says why and points to the keyboard microphone", async ({
@@ -115,4 +116,45 @@ test("a browser without dictation explains the alternative", async ({
   await start(page, false);
   await expect(page.getByText(/no built-in dictation/)).toBeVisible();
   await expect(box(page)).toBeFocused();
+});
+
+test("one tap reads a whole day, with the online coach filling in what is unclear", async ({
+  page,
+}) => {
+  const modes: string[] = [];
+  await page.route("**/api/coach", (route) => {
+    const body = route.request().postDataJSON();
+    modes.push(body.mode);
+    const at = (id: string, time: string, note: string) => ({
+      id,
+      time,
+      note,
+      date: "2026-12-28",
+    });
+    return route.fulfill({
+      json: {
+        drafts: [
+          at("projects", "22:20", "coding my app from 10:20"),
+          at("sleep", "03:10", "crashed at 3:10 am"),
+          at("move", "17:00", "never said this at 5"),
+        ],
+      },
+    });
+  });
+  await start(page);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await page.getByLabel("Use online AI for questions and logging").check();
+  await box(page).fill("What is due today?");
+  await expect(page.getByRole("button", { name: "Ask coach" })).toBeVisible();
+  await box(page).fill(
+    "on 28th December I woke up at 10:10 am coding my app from 10:20 and crashed at 3:10 am",
+  );
+  await page.getByRole("button", { name: "Mark my day" }).click();
+  await expect(page.getByLabel("Personal projects time")).toHaveValue("22:20");
+  await expect(page.getByLabel("Sleep time")).toHaveValue("03:10");
+  await expect(page.getByLabel("Movement break time")).toHaveCount(0);
+  expect(modes).toEqual(["day"]);
+  await page.getByRole("button", { name: "Approve & save 3" }).click();
+  await expect(page.getByText("3 activities saved")).toBeVisible();
+  await expect(box(page)).toHaveValue("");
 });

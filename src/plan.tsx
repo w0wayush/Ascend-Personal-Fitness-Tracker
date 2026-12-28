@@ -119,6 +119,35 @@ export function Insights() {
       },
     });
   }
+  const buttons = (p: Proposal) => (
+    <div className="actions">
+      <button
+        className="primary"
+        disabled={busy}
+        onClick={() => run(approve(p), "Plan updated. You can undo it below.")}
+      >
+        <Check size={15} />
+        Approve
+      </button>
+      {p.changes.every((c) => c.kind !== "days") && (
+        <button className="secondary" disabled={busy} onClick={() => edit(p)}>
+          Edit
+        </button>
+      )}
+      <button
+        className="secondary"
+        disabled={busy}
+        onClick={() =>
+          run(
+            (s) => record(s, p, "Dismissed", p.changes),
+            "Dismissed for four weeks.",
+          )
+        }
+      >
+        Not now
+      </button>
+    </div>
+  );
   return (
     <>
       <PageTitle title="Insights" sub="LEARNED FROM YOUR HISTORY" />
@@ -135,6 +164,16 @@ export function Insights() {
           <article className="proposal" key={p.key}>
             <h3>{p.title}</h3>
             <p>{p.reason}</p>
+            {/* A whole day is a long list, so its buttons must not be below the screen. */}
+            {p.changes.length > 4 && (
+              <>
+                <p>
+                  <strong>Preview only.</strong> Your routine changes when you
+                  approve. Tap Edit to correct any time first.
+                </p>
+                {buttons(p)}
+              </>
+            )}
             <Diff changes={p.changes} />
             <details>
               <summary>Why this is suggested</summary>
@@ -145,39 +184,7 @@ export function Insights() {
               </ul>
               <small>{p.limits}</small>
             </details>
-            <div className="actions">
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  run(approve(p), "Plan updated. You can undo it below.")
-                }
-              >
-                <Check size={15} />
-                Approve
-              </button>
-              {p.changes.every((c) => c.kind !== "days") && (
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => edit(p)}
-                >
-                  Edit
-                </button>
-              )}
-              <button
-                className="secondary"
-                disabled={busy}
-                onClick={() =>
-                  run(
-                    (s) => record(s, p, "Dismissed", p.changes),
-                    "Dismissed for four weeks.",
-                  )
-                }
-              >
-                Not now
-              </button>
-            </div>
+            {p.changes.length <= 4 && buttons(p)}
           </article>
         ))}
         {!list.length && (

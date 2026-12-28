@@ -32,8 +32,8 @@ export function DayReview({
         action={<span className="count">{rows.length}</span>}
       >
         <p>
-          Check each time. Approving marks these activities complete. It does
-          not change your routine.
+          Check each time, then approve once to mark them all complete. Your
+          routine itself does not change.
         </p>
         {rows.map((r, i) => {
           const old = db.tasks[r.date + "/" + r.id];
@@ -59,7 +59,7 @@ export function DayReview({
               </header>
               <div className="two">
                 <label>
-                  Time
+                  {r.time ? "Time" : "Time (optional)"}
                   <input
                     type="time"
                     aria-label={r.title + " time"}

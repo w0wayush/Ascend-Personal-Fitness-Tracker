@@ -1,4 +1,4 @@
-import { validateDrafts, withSafetyNote } from './guard.mjs'
+import { validateDay, validateDrafts, withSafetyNote } from './guard.mjs'
 
 export const TOPICS = ['profile', 'skin', 'hair', 'body', 'supplements', 'fitness', 'nutrition', 'hydration', 'sleep', 'inventory', 'progress', 'schedule']
 const URLS = { groq: 'https://api.groq.com/openai/v1/chat/completions', openai: 'https://api.openai.com/v1/chat/completions' }
@@ -11,6 +11,8 @@ const instructions = {
     'Answer in the language of the question, including Hindi or Hinglish. Use only the supplied local facts. Distinguish unrecorded from missed. For what to apply tonight, use today’s schedule and say which products belong to each step and whether retinol or salicylic acid is scheduled; they are never combined on one night. For what to buy, list only products whose status is Need to purchase or Ordered, say when a link is unverified, and quote a price only when one is supplied. Say plainly when history is insufficient.' + RULES,
   batch:
     'Extract only activities the user explicitly says they already completed. Return JSON {"drafts":[{"date":"YYYY-MM-DD","id":"exact allowed ID","note":"one verbatim clause from the user text"}],"questions":["clarification"]}. Return an empty drafts array unless a clause is a first-person report of something already done. A clause with a question, might, may, will, later, if, not, tonight, an intention or a plan is NOT a completion; ask a clarifying question instead. The note must be a single verbatim clause that names exactly one activity. Split independent actions, such as washed hair and applied conditioner, into separate drafts. Unqualified reports use context.date. Use the previous date only for last night, yesterday, kal raat or an explicit date. Use product step IDs for partial use and never complete a whole routine from one step. Inactive or pending supplements are not choices. Preserve English, Hindi and Hinglish. Never invent a dose or action.' + RULES,
+  day:
+    'The text is a dictated account of a day the user already lived, often without punctuation, in English, Hindi or Hinglish. Match each reported event that has a clock time to one allowed activity. Return JSON {"drafts":[{"id":"exact allowed ID","date":"YYYY-MM-DD","time":"HH:MM","note":"verbatim words from the text that contain both the event and its time"}]}. Use 24-hour time. Work out AM or PM from the order of the events and the usual time given for each activity; the reported time wins over the usual one. For a range such as 12 to 8 use its start. Choose the closest meaning: the first food after waking is breakfast, the next meal is lunch and the late one is dinner, a pre-workout meal only when the user says pre-workout or snack, office or meetings is the work activity, coding on own ideas is personal projects. Use context.date unless the text states another date. Late-night events up to 5 AM belong to the day being described. Going to sleep before the wake-up in the same account belongs to the previous date. Leave out plans, doubts, things not done, events with no time and events that match no activity. Never invent a time or an event.' + RULES,
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const fail = (status, code, error, retryable) => ({ status, error, code, retryable })
@@ -26,7 +28,7 @@ function providers(env) {
   return list
 }
 // Smaller output budgets keep each request well inside the provider's tokens-per-minute limit.
-const MAX_TOKENS = { topics: 400, batch: 1200, coach: 1600 }
+const MAX_TOKENS = { topics: 400, batch: 1200, day: 2000, coach: 1600 }
 async function post(provider, payload, env, hasFallback) {
   const base = Number(env('ASCEND_RETRY_MS') ?? 800), tries = hasFallback ? 2 : 3
   let last = 0
@@ -68,10 +70,10 @@ export async function coachRequest(body, env) {
   const raw = body.context && typeof body.context === 'object' ? body.context : {}
   let context = {}
   let activities = []
-  if (mode === 'batch') {
+  if (mode === 'batch' || mode === 'day') {
     activities = (Array.isArray(raw.activities) ? raw.activities : []).slice(0, 300)
       .filter((a) => a && typeof a.id === 'string' && typeof a.title === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.date))
-      .map(({ id, title, date }) => ({ id: id.slice(0, 80), title: title.slice(0, 80), date }))
+      .map(({ id, title, date, usual }) => ({ id: id.slice(0, 80), title: title.slice(0, 80), date, ...(mode === 'day' && /^\d{2}:\d{2}$/.test(usual || '') ? { usual } : {}) }))
     if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.date || '')) return fail(400, 'bad_context', 'The update needs today’s date.', false)
     context = { date: raw.date, activities }
   } else if (mode === 'coach') context = pick(raw, ['date', ...TOPICS])
@@ -104,6 +106,10 @@ export async function coachRequest(body, env) {
   if (mode === 'topics') {
     if (!Array.isArray(parsed.topics)) return bad()
     return { status: 200, data: { topics: [...new Set(parsed.topics.filter((t) => TOPICS.includes(t)))], _meta: meta } }
+  }
+  if (mode === 'day') {
+    if (!Array.isArray(parsed.drafts)) return bad()
+    return { status: 200, data: { drafts: validateDay({ drafts: parsed.drafts, transcript: user, today: context.date, activities }), _meta: meta } }
   }
   if (!Array.isArray(parsed.drafts) || !Array.isArray(parsed.questions)) return bad()
   const checked = validateDrafts({ drafts: parsed.drafts, questions: parsed.questions, transcript: user, today: context.date, activities })

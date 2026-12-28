@@ -7,10 +7,14 @@
   type Draft,
 } from "./coach-data";
 import { localAnswer } from "./coach-answers";
-import { validateDrafts } from "../netlify/functions/lib/guard.mjs";
+import {
+  CLOCK,
+  validateDay,
+  validateDrafts,
+} from "../netlify/functions/lib/guard.mjs";
 import { coachCode, saveCoachCode, supplementEnabled } from "./model";
 import { coachEndpoint } from "./device";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Send, Sparkles } from "lucide-react";
 import {
   clockAt,
@@ -22,7 +26,15 @@ import {
 } from "./model";
 import { parseAmounts } from "./amounts";
 import { AmountReview, type AmountRow } from "./AmountReview";
-import { onlyDate, parseDay, type Timed } from "./day";
+import {
+  empty,
+  inOrder,
+  isReport,
+  onlyDate,
+  parseDay,
+  plainDates,
+  type Timed,
+} from "./day";
 import { DayReview } from "./DayReview";
 import { PageTitle, Section, useApp } from "./ui";
 type Proposal = { id: string; note: string; date: string };
@@ -185,8 +197,12 @@ export function Coach() {
       setBusy(false);
     }
   }
-  async function parse() {
-    const t = text.trim();
+  const report = useMemo(
+    () => isReport(db, text, dateAt(db.profile.zone)),
+    [db, text],
+  );
+  async function parse(said = text) {
+    const t = said.trim();
     if (!t) return;
     speech.current?.abort();
     setHeard("");
@@ -197,15 +213,118 @@ export function Coach() {
     // Activity times and amounts are always read here. Only what is left over may go to the online parser.
     const spoken = parseDay(db, t, today),
       found = parseAmounts(db, spoken.rest, today, clockAt(db.profile.zone)),
-      left = onlyDate(found.rest) ? "" : found.rest;
+      // The whole account in order, without the amounts, which are only read here.
+      story = parseAmounts(db, plainDates(t, today), today).rest;
+    let day = spoken.entries,
+      asked = [...spoken.questions];
+    let left = onlyDate(found.rest) ? "" : found.rest,
+      later = spoken.rest;
     setAmounts(found.entries.map((e) => ({ ...e, key: newId() })));
-    setRest(left);
-    setTimed(spoken.entries);
-    setUntimed(spoken.rest);
+    // If any part was unclear, the online coach reads the account, since the order of a day decides AM or PM.
+    const timedLeft = remote && spoken.unsure && CLOCK.test(story);
+    if (timedLeft) {
+      setBusy(true);
+      setSending("Reading your day…");
+      const stated = [
+          today,
+          shift(today, -1),
+          ...(story.match(/\b\d{4}-\d{2}-\d{2}\b/g) || []).filter(
+            (d) => d <= today && Number.isFinite(Date.parse(d)),
+          ),
+        ],
+        activities = [
+          ...new Set([...stated, ...stated.map((d) => shift(d, -1))]),
+        ].flatMap((date) =>
+          schedule(db, date)
+            .filter(
+              (r) =>
+                supplementEnabled(db, r.id, date) &&
+                // An ordinary meal is never a pre-workout one unless that was said.
+                (r.id !== "snack" || /snack|pre[- ]?workout/i.test(story)),
+            )
+            .map((r) => ({
+              id: r.id,
+              title: r.title,
+              date,
+              usual: r.time,
+            })),
+        ),
+        payload = { transcript: story, context: { date: today, activities } },
+        parts = [
+          {
+            label:
+              "Your account of the day, and your activities with their usual times",
+            body: JSON.stringify(payload, null, 1),
+          },
+        ];
+      try {
+        const j = await request("day", payload);
+        if (!Array.isArray(j.drafts))
+          throw new CoachError("Invalid reply. Retry.", true);
+        // Checked again here: only the user's own words, times and dates can reach the review.
+        const rows = validateDay({
+          drafts: j.drafts,
+          transcript: story,
+          today,
+          activities,
+        });
+        if (rows.length) {
+          // Plainly named activities stay as read here; the rest comes from the online reading.
+          day = day.filter((x) => !x.loose);
+          for (const r of rows) {
+            const row = {
+                id: r.id,
+                title: activities.find((a) => a.id === r.id)!.title,
+                date: r.date,
+                time: r.time,
+                source: r.note,
+              },
+              at = day.findIndex((x) => x.id === r.id && x.date === r.date);
+            if (at < 0) day.push(row);
+            else if (!day[at].time) day[at] = row;
+          }
+          const used = day.map((x) => x.source.toLowerCase()),
+            // Drops what the list now covers from the words still to be read.
+            unread = (s: string) =>
+              s
+                .split(". ")
+                .map((part) => {
+                  let body = part.replace(/^On \d{4}-\d{2}-\d{2}, /, "");
+                  const head = part.slice(0, part.length - body.length);
+                  for (const u of used) {
+                    const i = body.toLowerCase().indexOf(u);
+                    if (u.includes(body.toLowerCase())) body = "";
+                    else if (i >= 0)
+                      body = body.slice(0, i) + body.slice(i + u.length);
+                  }
+                  return empty(body) ? "" : head + body.trim();
+                })
+                .filter(Boolean)
+                .join(". ");
+          left = unread(left);
+          later = unread(later);
+          asked = asked.filter(
+            (q) => !used.some((u) => q.toLowerCase().includes(u)),
+          );
+        }
+        setSent({ provider: providerName(j._meta), parts });
+      } catch (err) {
+        const e =
+          err instanceof CoachError
+            ? err
+            : new CoachError("Online coach unavailable", true);
+        setAnswer(e.message + " · Only what this device could read is below.");
+        setRetry(e.retryable ? "parse" : null);
+        setSent({ provider: "the online provider", parts });
+      } finally {
+        setSending("");
+        setBusy(false);
+      }
+    }
     let result = left
       ? localDrafts(db, left, today)
       : { drafts: [], questions: [] };
-    if (remote && left) {
+    if (remote && left && !timedLeft) {
       setBusy(true);
       setSending("Sending your update and dated activity choices…");
       const dates = [
@@ -259,15 +378,55 @@ export function Coach() {
         setBusy(false);
       }
     }
-    if (left && !result.drafts.length && !result.questions.length)
+    // Activities mentioned without a time join the same list, so one approval covers the day.
+    const plain = result.drafts.filter(
+      (d) => d.id !== "note" && !d.id.startsWith("step/"),
+    );
+    if (day.length + plain.length > 1) {
+      for (const d of plain)
+        if (!day.some((x) => x.id === d.id && x.date === d.date))
+          day.push({
+            id: d.id,
+            title:
+              schedule(db, d.date).find((r) => r.id === d.id)?.title || d.id,
+            date: d.date,
+            time: "",
+            source: d.note,
+          });
+      result = {
+        ...result,
+        drafts: result.drafts.filter((d) => !plain.includes(d)),
+      };
+    }
+    // One line for everything that found no place, so nothing said is lost without a word.
+    if (day.length && left && !result.drafts.length)
+      result = {
+        drafts: [],
+        questions: [
+          "Not added, because it matched no activity: " +
+            left.replace(/On \d{4}-\d{2}-\d{2}, /g, "").replaceAll(". ", "; "),
+        ],
+      };
+    setTimed(inOrder(day));
+    setRest(left);
+    setUntimed(later);
+    if (
+      left &&
+      !day.length &&
+      !result.drafts.length &&
+      !result.questions.length
+    )
       result = {
         drafts: [],
         questions: ["Which activity and date should this describe? " + left],
       };
     setProposal(result.drafts[0] || null);
     setQueue(result.drafts.slice(1));
-    setClarify([...spoken.questions, ...found.questions, ...result.questions]);
+    setClarify([...asked, ...found.questions, ...result.questions]);
   }
+  // Dictation ends long after it starts, so it always calls the current version.
+  const review = useRef(parse);
+  review.current = parse;
   function dictate() {
     if (listening) {
       speech.current?.stop();
@@ -295,7 +454,7 @@ export function Coach() {
     rec.continuous = true;
     rec.interimResults = true;
     const before = text.trim();
-    let got = false,
+    let got = "",
       failed = false;
     const mine = () => alive.current && speech.current === rec;
     rec.onresult = (e: any) => {
@@ -310,18 +469,21 @@ export function Coach() {
             : (said + " " + part).trim();
       }
       if (!said) return;
-      got = true;
+      got = (before + " " + said).trim();
       clearDrafts();
-      setText((before + " " + said).trim());
+      setText(got);
     };
     rec.onend = () => {
       if (!mine()) return;
       speech.current = null;
       setListening(false);
       if (failed) return;
-      if (got)
+      if (got && isReport(db, got, dateAt(db.profile.zone)))
+        // Straight to the list to check. Nothing is saved until it is approved.
+        void review.current(got);
+      else if (got)
         setHeard(
-          "Stopped listening. Check the text, then tap Preview log. Tap Dictate to add more.",
+          "Stopped listening. Check the text, then tap Ask coach. Tap Dictate to add more.",
         );
       else useKeyboard("No words were heard.");
     };
@@ -357,9 +519,9 @@ export function Coach() {
       <PageTitle title="AI Coach" sub="PERSONAL GUIDANCE" />
       <Section title="Ask ASCEND" action={<Sparkles size={18} />}>
         <p>
-          Ask a question, or say what you did and when: “woke up at 11:30,
-          started work at 12, gym at 8:30 pm”. Food in grams, water, sleep and
-          weight work too.
+          Ask a question, or say what you did and when: “woke up at 7:30,
+          started work at 9, gym at 6 pm”. You get one list to check and
+          approve. Food in grams, water, sleep and weight work too.
         </p>
         <label>
           Question or daily update
@@ -434,27 +596,27 @@ export function Coach() {
           <p>
             Online mode sends your text to the configured provider (Groq on this
             installation). Questions send only selected topic summaries. Logging
-            sends the update and dated activity choices, except amounts of food,
-            water, sleep and weight, which are read on this device. Photos, test
-            results, medication lists and private notes stay local unless you
-            type them into your message.
+            sends the update and dated activity choices with their usual times,
+            except amounts of food, water, sleep and weight, which are read on
+            this device. Photos, test results, medication lists and private
+            notes stay local unless you type them into your message.
           </p>
         )}
         <div className="actions">
           <button
             className="primary"
             disabled={busy || !text.trim()}
-            onClick={() => ask()}
+            onClick={() => (report ? parse() : ask())}
           >
             <Send size={15} />
-            {busy ? "Asking…" : "Ask coach"}
+            {busy ? "Working…" : report ? "Mark my day" : "Ask coach"}
           </button>
           <button
             className="secondary"
             disabled={!text.trim() || busy}
-            onClick={parse}
+            onClick={() => (report ? ask() : parse())}
           >
-            Preview log
+            {report ? "Ask instead" : "Log this"}
           </button>
           <button
             className="secondary"

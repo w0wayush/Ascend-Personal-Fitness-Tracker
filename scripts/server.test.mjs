@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import handler from "../netlify/functions/ascend-ai.mjs";
-import { validateDrafts, withSafetyNote, FORBIDDEN_NOTE } from "../netlify/functions/lib/guard.mjs";
+import { validateDay, validateDrafts, withSafetyNote, FORBIDDEN_NOTE } from "../netlify/functions/lib/guard.mjs";
 
 const DATE = "2026-12-07";
 const PRIOR = "2026-12-06";
@@ -243,4 +243,37 @@ test("the provider is never called without the owner's access code", async (t) =
   assert.equal(calls, 1);
   const cors = await handler(req("OPTIONS", undefined, ""));
   assert.match(cors.headers.get("access-control-allow-headers"), /X-Ascend-Code/);
+});
+
+const dayActivities = [DATE, PRIOR].flatMap((date) =>
+  [["wake", "Wake", "09:45"], ["lunch", "Lunch", "13:30"], ["projects", "Projects", "23:00"], ["sleep", "Sleep", "02:00"], ["supp", "Creatine", "10:20"]]
+    .map(([id, title, usual]) => ({ id, title, date, usual })),
+);
+test("a dictated day keeps only times, dates and words the user really said", () => {
+  const run = (transcript, ...drafts) =>
+    validateDay({ transcript, today: DATE, activities: dayActivities, drafts: drafts.map(([id, time, note, date = DATE]) => ({ id, time, note, date })) })
+      .map((d) => [d.id, d.date, d.time]);
+  const text = "got up at 10:10 am ate at 2 coding from 10:20 and crashed at 3:10 am";
+  assert.deepEqual(
+    run(text, ["wake", "10:10", "got up at 10:10 am"], ["lunch", "14:00", "ate at 2"], ["projects", "22:20", "coding from 10:20"], ["sleep", "03:10", "crashed at 3:10 am"]),
+    [["wake", DATE, "10:10"], ["lunch", DATE, "14:00"], ["projects", DATE, "22:20"], ["sleep", DATE, "03:10"]],
+  );
+  assert.deepEqual(run(text, ["wake", "09:10", "got up at 10:10 am"]), [], "another time");
+  assert.deepEqual(run(text, ["wake", "22:10", "got up at 10:10 am"]), [], "the other half of the day");
+  assert.deepEqual(run(text, ["lunch", "13:00", "had lunch at 1"]), [], "words not said");
+  assert.deepEqual(run(text, ["lunch", "14:00", "ate at 2", PRIOR]), [], "a day not mentioned");
+  assert.deepEqual(run(text, ["supp", "14:00", "ate at 2"]), [], "supplements are never inferred");
+  assert.deepEqual(run("I might eat at 2", ["lunch", "14:00", "I might eat at 2"]), [], "plans");
+});
+test("day mode sends usual times, nothing private, and filters the reply", async (t) => {
+  useEnv({ GROQ_API_KEY: KEY });
+  let sent;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    sent = JSON.parse(JSON.parse(init.body).messages[1].content);
+    return completion(JSON.stringify({ drafts: [{ id: "lunch", date: DATE, time: "14:00", note: "ate at 2" }, { id: "wake", date: DATE, time: "08:00", note: "ate at 2" }] }));
+  });
+  const res = await handler(req("POST", { mode: "day", transcript: "ate at 2", context: { date: DATE, activities: dayActivities.map((a) => ({ ...a, note: "private" })), conditions: "private" } }));
+  assert.deepEqual((await res.json()).drafts, [{ id: "lunch", date: DATE, time: "14:00", note: "ate at 2" }]);
+  assert.equal(sent.context.activities[0].usual, "09:45");
+  assert.ok(!JSON.stringify(sent).includes("private"));
 });

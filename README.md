@@ -36,7 +36,7 @@ Select the App target, set your signing team and choose your device. The provisi
 3. In **Routines**, change times, repeat days and weekend overrides. A blank repeat-days field pauses the routine. Care guide controls wash days, retinol and optional salicylic acid. A scheduled acid treatment moves past a retinol night. The next interval starts from that adjusted treatment date.
 4. Review supplements before activating creatine. Record relevant conditions and medications and confirm review. Product purchases remain separate decisions in **Products**. Change a conditional item’s status explicitly to put it on the shopping list.
 5. Use **Calendar** to inspect or adjust an individual occurrence. **Fitness** contains the weekly plan, the existing exercise templates, restrictions and history. **Settings** controls the profile, IANA time zone and goals. Calorie tracking is off until you set a target.
-6. In **AI Coach**, ask a schedule question or enter a daily update and tap **Preview log**. Inspect the date, action and observation, edit them, then approve or reject. Partial treatment observations can record product use without completing the entire evening routine.
+6. In **AI Coach**, ask a schedule question or enter a daily update and tap **Mark my day** or **Log this**. Inspect the date, action and observation, edit them, then approve or reject. Partial treatment observations can record product use without completing the entire evening routine.
 7. Use **Progress** for weight, waist, private monthly photos, skin tolerance, scalp and shedding observations, haircut history and reviews. Compare two photos in the same category. Weekly statistics use saved entries. The recovery percentage estimates sleep duration relative to the configured goal.
 
 8. Open **Insights** to see what the last four weeks of your own records show. When a pattern repeats often enough, ASCEND suggests a plan change with the records behind it and a before/after view. Approve, edit or choose Not now. Approved changes stay in **Plan history** with an Undo button. If you ticked Sleep one day and Wake the next but logged no sleep, **Review** drafts those nights from the activity times. Nothing is saved until you choose **Add sleep**, and existing sleep entries are never replaced.
@@ -48,8 +48,8 @@ Select the App target, set your signing team and choose your device. The provisi
 - **Nutrition → Log again** re-adds your usual portions in one tap or repeats the previous day’s meals after you confirm.
 - **Home** shows the next activity with a one-tap **Done** button and a ring for the day’s progress.
 - **Insights → Trends** charts sleep, protein, water and weight over 2, 4 or 12 weeks. Days you did not log stay empty.
-- **AI Coach → Preview log** reads typed or dictated amounts, such as “200 g paneer, 500 ml water, slept 2 to 9:30, weight 70.5”. Check, edit or leave out each one, then approve them together. This works offline, in English, Hindi and Hinglish, and these amounts are not sent to the online provider.
-- **A whole day in one go:** type or dictate “on 28th December I woke up at 11:30 am, started work at 12 pm, gym at 8:30 pm”, then tap **Preview log**. Check the times and approve them together. Activity times are read on the device, in English only.
+- **AI Coach → Mark my day** reads typed or dictated amounts, such as “200 g paneer, 500 ml water, slept 2 to 9:30, weight 70.5”. Check, edit or leave out each one, then approve them together. This works offline, in English, Hindi and Hinglish, and these amounts are not sent to the online provider.
+- **A whole day in one go:** type or dictate “on 28th December I woke up at 7:30 am, started work at 9 am, gym at 6 pm”, then tap **Mark my day** (after dictating, the list opens by itself when you tap Stop). Check the times and approve them together. Clear English is read on the device. If anything is unclear and online AI is on, your account of the day is sent with your activity names and usual times; amounts of food, water, sleep and weight are taken out first. A time, date or event you did not say is never accepted.
 - **Dictate** shows words as you speak and keeps listening through pauses until you tap Stop. If the phone blocks it, use the microphone on the keyboard.
 - Tap any food, exercise or check-in entry to correct or remove it. Entries cannot be dated in the future.
 - Between midnight and 5 AM, Home offers to log to the evening you are still finishing.
@@ -135,7 +135,7 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 40 of 40 unit and server-contract tests passed, and 75 of 76 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 43 of 43 unit and server-contract tests passed, and 77 of 78 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 
