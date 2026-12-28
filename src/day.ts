@@ -9,15 +9,19 @@ import {
   supplementEnabled,
   type DB,
 } from "./model";
-import { isUncertain } from "../netlify/functions/lib/guard.mjs";
+import { parseAmounts } from "./amounts";
+import { localDrafts } from "./coach-data";
+import { CLOCK, isUncertain } from "../netlify/functions/lib/guard.mjs";
 
-/** One activity with the time the user said it happened. A draft until it is reviewed. */
+/** One activity with the time the user said it happened, or "" for none. A draft until it is reviewed. */
 export type Timed = {
   id: string;
   title: string;
   date: string;
   time: string;
   source: string;
+  /** Matched from a general word such as “ate”, so the online coach may know better. */
+  loose?: boolean;
 };
 const months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const month =
@@ -75,8 +79,15 @@ const said: [string, string][] = [
   ["body", "showered|shower|bath(?:ed)?"],
   ["move", "movement break|walk(?:ed)?|stretch(?:ed|ing)?"],
   ["work", "work(?:ed|ing)?|office"],
+  ["skin", "skin ?care"],
+  ["food", "ate|eat(?:ing)?|food|meal"],
   ["sleep", "slept|(?:fell |went to )?(?:sleep|asleep)|went to bed|bedtime"],
 ];
+// Words that name a kind of activity; the time decides which one.
+const kinds: Record<string, string[]> = {
+  skin: ["am", "pm"],
+  food: ["breakfast", "lunch", "dinner"],
+};
 const pad = (h: number, m = "00") => String(h % 24).padStart(2, "0") + ":" + m;
 const minutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3);
 /** Without AM or PM, take the reading nearest to when the activity is planned. */
@@ -91,6 +102,10 @@ function clockOf(h: number, m: string, half: string, near: string) {
     (a, b) => off(a) - off(b),
   )[0];
 }
+const apart = (a: string, b: string) => {
+  const d = Math.abs(minutes(a) - minutes(b));
+  return Math.min(d, 1440 - d);
+};
 const scan = new RegExp(
   [
     "(?<date>\\b\\d{4}-\\d{2}-\\d{2}\\b|\\byesterday\\b|\\btoday\\b)",
@@ -102,22 +117,24 @@ const scan = new RegExp(
 );
 // Words that carry nothing to log once the activity and its time are read.
 const filler =
-  /\b(?:i|i'm|me|my|a|an|the|to|at|on|in|of|for|from|by|till|until|around|about|then|and|also|after|that|this|so|was|did|do|had|have|went|go|got|took|take|started?|begin|began|finished|done|did|up|off|am|pm|again|day|date|it|is|routine|like|basically|today|yesterday|with|back|home|came|reached|night|morning|evening|afternoon|late|early|meal|session|block|time|my|ate|doing|did)\b/gi;
-const empty = (s: string) =>
+  /\b(?:i|i'm|me|my|a|an|the|to|at|on|in|of|for|from|by|till|until|around|about|then|and|also|after|that|this|so|was|did|do|had|have|went|go|got|took|take|started?|begin|began|finished|done|did|up|off|am|pm|again|day|date|it|is|routine|like|basically|today|yesterday|with|back|home|came|reached|night|morning|evening|afternoon|late|early|subah|shaam|raat|baje|gaya|gayi|kiya|phir|shuru|meal|session|block|time|my|ate|doing|did)\b/gi;
+export const empty = (s: string) =>
   !s
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ")
     .replace(filler, " ")
     .replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
- * Reads “woke up at 11:30, started work at 12 pm, gym at 8:30” with or without punctuation, since
+ * Reads “woke up at 7:30, started work at 9 am, gym at 6” with or without punctuation, since
  * dictation rarely adds any. Anything without both an activity and a time is returned in `rest`.
  */
 export function parseDay(db: DB, raw: string, today: string) {
   const entries: Timed[] = [],
     questions: string[] = [],
-    rest: string[] = [],
-    now = nowIn(db.profile.zone),
+    rest: string[] = [];
+  // True when words were left over or guessed at, which is when the online coach can help.
+  let unsure = false;
+  const now = nowIn(db.profile.zone),
     text = plainDates(raw, today)
       .replace(/’/g, "'")
       .replace(/\b([ap])\.\s?m\b\.?/gi, "$1m")
@@ -130,8 +147,28 @@ export function parseDay(db: DB, raw: string, today: string) {
       .replace(/^[\s,]+|[\s,]+$/g, "")
       .replace(/\s+/g, " ");
     if (empty(t)) return;
+    if (CLOCK.test(t)) unsure = true;
     // The comma keeps the date apart from the words, which the amount reader needs.
     rest.push(date !== today ? "On " + date + ", " + t : t);
+  };
+  const pickOne = (
+    id: string,
+    t: { h?: number; m?: string; half?: string },
+    on: string,
+  ) => {
+    if (!kinds[id]) return id;
+    const plan = schedule(db, on),
+      far = (x: string) => {
+        const near = plan.find((r) => r.id === x)?.time;
+        return near
+          ? apart(clockOf(t.h!, t.m!, t.half!, near), near)
+          : Infinity;
+      };
+    // Two meals in one account are two different meals.
+    const best = kinds[id]
+      .filter((x) => !entries.some((e) => e.id === x && e.date === on))
+      .sort((a, b) => far(a) - far(b))[0];
+    return best && far(best) <= 210 ? best : "";
   };
   const clauses = text
     .split(/(?:[,;।\n]|\.(?!\d))+|\s+(?:and|then|aur|phir)\s+/iu)
@@ -184,6 +221,15 @@ export function parseDay(db: DB, raw: string, today: string) {
             clause.slice(marks[i + 1].end, marks[i + 2].at),
           ),
       ),
+      // "from 12 to 8" is one time: when it started.
+      ends = marks.filter(
+        (k, i) =>
+          isTime(k) &&
+          isTime(marks[i - 1]) &&
+          /^\s*(?:to|till|until|-|–)\s*$/i.test(
+            clause.slice(marks[i - 1].end, k.at),
+          ),
+      ),
       body = marks.filter((k) => !k.date),
       timeFirst = isTime(body[0]);
     if (
@@ -196,6 +242,10 @@ export function parseDay(db: DB, raw: string, today: string) {
       if (own?.date && own.date <= today) date = own.date;
       keep(clause);
       continue;
+    }
+    for (const k of ends) {
+      marks[marks.indexOf(k) - 1].end = k.end;
+      marks.splice(marks.indexOf(k), 1);
     }
     let from = 0;
     for (let i = 0; i < marks.length; i++) {
@@ -212,8 +262,34 @@ export function parseDay(db: DB, raw: string, today: string) {
       if (
         !other ||
         (timeFirst ? !isTime(k) || !other.id : !k.id || !isTime(other))
-      )
+      ) {
+        const before = clause.slice(from, k.at);
+        if (isTime(k)) {
+          // A time with no activity: hand those words on instead of losing them.
+          unsure = true;
+          keep(clause.slice(from, k.end));
+          from = k.end;
+        } else if (
+          k.id &&
+          !kinds[k.id] &&
+          /\b(?:did|done|finished|completed|had|took)\s+(?:my\s+|a\s+|the\s+)?$/i.test(
+            before,
+          ) &&
+          !isUncertain(before)
+        ) {
+          const rule = schedule(db, date).find((r) => r.id === k.id);
+          if (rule && !entries.some((e) => e.id === k.id && e.date === date))
+            entries.push({
+              id: rule.id,
+              title: rule.title,
+              date,
+              time: "",
+              source: clause.slice(from, k.end).trim(),
+            });
+          from = k.end;
+        } else if (k.id && !kinds[k.id]) unsure = true;
         continue;
+      }
       let end = other.end;
       const until = clause
         .slice(end)
@@ -223,8 +299,8 @@ export function parseDay(db: DB, raw: string, today: string) {
       if (until) end += until[0].length;
       const moved = marks.slice(i, j).find((x) => x.date)?.date;
       if (moved && moved <= today) date = moved;
-      const id = (k.id || other.id)!,
-        t = isTime(k) ? k : other,
+      const t = isTime(k) ? k : other,
+        id = pickOne((k.id || other.id)!, t, date),
         source = clause.slice(from, end).trim(),
         last = marks.filter((x) => x.at < end).length - 1;
       from = end;
@@ -247,6 +323,11 @@ export function parseDay(db: DB, raw: string, today: string) {
             : date,
         rule = schedule(db, day).find((r) => r.id === id);
       if (id === "wake") awake = true;
+      if (!id) {
+        unsure = true;
+        questions.push("Which meal or routine was this? " + source);
+        continue;
+      }
       if (!rule) {
         questions.push("Not in your routine for " + day + ": " + source);
         continue;
@@ -256,9 +337,20 @@ export function parseDay(db: DB, raw: string, today: string) {
         questions.push("That time has not happened yet: " + source);
         continue;
       }
-      const row = { id, title: rule.title, date: day, time, source },
-        same = entries.findIndex((e) => e.id === id && e.date === day);
+      const loose = !!kinds[(k.id || other.id)!],
+        same = entries.findIndex((e) => e.id === id && e.date === day),
+        row = { id, title: rule.title, date: day, time, source, loose };
+      if (loose) unsure = true;
       if (same < 0) entries.push(row);
+      else if (!entries[same].time) entries[same] = row;
+      else if (entries[same].time !== time) {
+        unsure = true;
+        questions.push(
+          rule.title +
+            " was already given a time, so this was left out: " +
+            source,
+        );
+      }
       // Something else said in the same breath, such as food amounts, is still read afterwards.
       const others = source
         .slice(0)
@@ -277,6 +369,7 @@ export function parseDay(db: DB, raw: string, today: string) {
   return {
     entries,
     questions,
+    unsure,
     rest:
       entries.length || questions.length || plainDates(raw, today) !== raw
         ? rest.join(". ")
@@ -289,9 +382,9 @@ export function applyDay(s: DB, rows: Timed[]) {
   const today = dateAt(s.profile.zone),
     now = nowIn(s.profile.zone);
   for (const r of rows) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !/^\d{2}:\d{2}$/.test(r.time))
-      throw Error("Enter a date and time for " + r.title + ".");
-    if (r.date > today || occursAt(r.date, r.time, r.id) > now)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date))
+      throw Error("Enter a date for " + r.title + ".");
+    if (r.date > today || (r.time && occursAt(r.date, r.time, r.id) > now))
       throw Error(r.title + " is in the future. Check its date and time.");
     if (
       !schedule(s, r.date).some((t) => t.id === r.id) ||
@@ -304,9 +397,32 @@ export function applyDay(s: DB, rows: Timed[]) {
       ...s.tasks[key],
       note: s.tasks[key]?.note || "",
       status: "Completed",
-      time: r.time,
+      ...(r.time ? { time: r.time } : {}),
     };
   }
+}
+/** Orders a day from morning to late night. */
+export const inOrder = (rows: Timed[]) =>
+  [...rows].sort((a, b) =>
+    (a.time ? occursAt(a.date, a.time, a.id) : a.date + "U").localeCompare(
+      b.time ? occursAt(b.date, b.time, b.id) : b.date + "U",
+    ),
+  );
+/** Tells a report of things done from a question, so one button can handle both. */
+export function isReport(db: DB, text: string, today: string) {
+  const t = text.trim();
+  if (
+    !t ||
+    /\?\s*$/.test(t) ||
+    /^(?:what|how|should|shall|can|could|would|is|are|am|do|does|did|when|which|who|why|where|tell|show|suggest|give|explain|help|plan|kya|kab|kaise|kitna|kaun)\b|^(?:क्या|कब|कैसे|कितना)/iu.test(
+      t,
+    )
+  )
+    return false;
+  const day = parseDay(db, t, today);
+  if (day.entries.length || day.questions.length) return true;
+  if (parseAmounts(db, day.rest, today).entries.length) return true;
+  return CLOCK.test(t) || localDrafts(db, day.rest, today).drafts.length > 0;
 }
 /** True when nothing but a date is left, so there is no activity to ask about. */
 export const onlyDate = (s: string) =>

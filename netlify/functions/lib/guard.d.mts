@@ -19,4 +19,12 @@ export function validateDrafts(input: {
   activities: Activity[]
   max?: number
 }): { drafts: Draft[]; questions: string[] }
+export const CLOCK: RegExp
+export function validateDay(input: {
+  drafts: unknown
+  transcript: string
+  today: string
+  activities: Activity[]
+  max?: number
+}): (Draft & { time: string })[]
 export function withSafetyNote(answer: string): string

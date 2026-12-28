@@ -296,7 +296,13 @@ export function Routines() {
               <span>
                 <strong>{r.title}</strong>
                 <small>
-                  {dayNames(r.days) || "Paused"}
+                  {r.days.length === 7
+                    ? "Every day"
+                    : dayNames(r.days) || "Paused"}
+                  {r.weekend &&
+                    r.weekend !== r.time &&
+                    r.days.some((d) => [0, 6].includes(d)) &&
+                    " · Weekends " + shortTime(r.weekend)}
                   {r.monthDay ? " · Monthly on day " + r.monthDay : ""}
                   {r.id === "supp" ? " · " + p.supp : ""}
                 </small>

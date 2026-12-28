@@ -14,7 +14,7 @@ test("typed amounts are reviewed, edited and saved together", async ({
     .fill(
       "200 g paneer, 500 ml water, slept 2 to 9:30, weight 70.5 and used conditioner",
     );
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   const rows = page.locator(".amount-row");
   await expect(rows).toHaveCount(4);
   await expect(
@@ -61,7 +61,7 @@ test("nothing is saved without approval and unclear amounts become questions", a
   page,
 }) => {
   await page.getByLabel(box).fill("200 g paneer, a bowl of dal, 200 g pizza");
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await expect(page.locator(".amount-row")).toHaveCount(1);
   await expect(page.getByText(/How many grams of Dal/)).toBeVisible();
   await expect(page.getByText(/No saved food matches this/)).toBeVisible();
@@ -80,13 +80,13 @@ test("online mode sends only the text that is not an amount", async ({
   });
   await page.getByLabel("Use online AI for questions and logging").check();
   await page.getByLabel(box).fill("200 g paneer, weight 70.5");
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await expect(page.locator(".amount-row")).toHaveCount(2);
   expect(sent).toHaveLength(0);
   await page
     .getByLabel(box)
     .fill("200 g paneer, weight 70.5, used conditioner");
-  await page.getByText("Preview log").click();
+  await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await expect(
     page.getByRole("heading", { name: "Review proposed change" }),
   ).toBeVisible();
