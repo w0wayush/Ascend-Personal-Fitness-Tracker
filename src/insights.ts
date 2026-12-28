@@ -396,6 +396,136 @@ export function gaps(db: DB, today: string): string[] {
   return out;
 }
 
+const dayFitKey = "day-fit";
+/**
+ * One proposal that fits the whole day to the times actually recorded. Activities with three or more
+ * recorded days use their usual time; the rest keep their place between those. Supplements never move.
+ */
+function dayFit(db: DB, days: string[]): Proposal | null {
+  const active = activeDays(db, days);
+  if (active.length < 5) return null;
+  // Minutes on one line that runs from morning to late night, so 04:00 sorts after 23:00.
+  const line = (t: string, id: string) => mins(t) + (isLate(t, id) ? 1440 : 0);
+  const rows = db.rules
+    .filter((r) => r.category !== "Supplements" && r.days.length)
+    .map((r) => {
+      const seen = active.flatMap((d) => {
+        const log = db.tasks[d + "/" + r.id],
+          plan = db.history[d]?.find((x) => x.id === r.id)?.time;
+        if (!log || log.status === "Skipped") return [];
+        // A time the user set, or a completed activity that says when it happened.
+        if (log.time && (log.time !== plan || !log.doneAt))
+          return log.status === "Completed" || log.time !== plan
+            ? [line(log.time, r.id)]
+            : [];
+        if (log.status !== "Completed" || !log.doneAt) return [];
+        const at = Date.parse(log.doneAt),
+          burst = (db.history[d] || []).filter((x) => {
+            const other = db.tasks[d + "/" + x.id]?.doneAt;
+            return other && Math.abs(Date.parse(other) - at) <= 600000;
+          }).length;
+        return burst >= 3 ? [] : [line(tickedAt(db, log.doneAt), r.id)];
+      });
+      const now = line(r.time, r.id),
+        usual = seen.length ? median(seen) : now,
+        steady =
+          seen.length >= 3 &&
+          median(seen.map((x) => Math.abs(x - usual))) <= 90;
+      return { r, now, usual, n: seen.length, steady };
+    })
+    .sort((a, b) => a.now - b.now);
+  const anchors = rows.filter((x) => x.steady);
+  if (
+    anchors.length < 3 ||
+    anchors.filter((x) => Math.abs(x.usual - x.now) >= 30).length < 2
+  )
+    return null;
+  const place = (now: number) => {
+    const a = anchors.filter((x) => x.now <= now).at(-1),
+      b = anchors.find((x) => x.now > now);
+    if (!a || !b) return now + (a || b)!.usual - (a || b)!.now;
+    return (
+      a.usual +
+      ((now - a.now) / (b.now - a.now)) * Math.max(0, b.usual - a.usual)
+    );
+  };
+  const changes: PlanChange[] = [],
+    evidence: string[] = [],
+    moving = rows.map((x) => {
+      // One or two entries are used only when they are plausible for that activity.
+      const few =
+        !x.steady && x.n > 0 && x.n < 3 && Math.abs(x.usual - x.now) <= 360;
+      return { ...x, few, to: x.steady || few ? x.usual : place(x.now) };
+    }),
+    used = new Set(
+      db.rules
+        .filter((r) => !rows.some((x) => x.r.id === r.id))
+        .flatMap((r) => [r.time, r.weekend]),
+    );
+  // Well-recorded activities take their slot first; reminders never share a minute.
+  for (const x of [
+    ...moving.filter((x) => x.steady),
+    ...moving.filter((x) => !x.steady),
+  ]) {
+    let v = Math.round(x.to / 5) * 5;
+    if (Math.abs(v - x.now) < 10) v = x.now;
+    while (used.has(clock(v))) v += 5;
+    const after = clock(v);
+    // Crossing the night boundary would move the activity to another date.
+    if (isLate(after, x.r.id) !== isLate(x.r.time, x.r.id)) {
+      used.add(x.r.time);
+      continue;
+    }
+    used.add(after);
+    if (after === x.r.time) continue;
+    changes.push({ kind: "time", id: x.r.id, before: x.r.time, after });
+    evidence.push(
+      x.r.title +
+        (x.steady
+          ? ": usual time over " + x.n + " recorded days"
+          : x.few
+            ? ": recorded on only " +
+              (x.n === 1 ? "1 day" : x.n + " days") +
+              ", so check it"
+            : ": no steady record, so it keeps its place between the others"),
+    );
+  }
+  if (changes.length < 2) return null;
+  const order = (c: PlanChange) =>
+    c.kind === "time" ? line(c.after, c.id) : 0;
+  const sorted = changes
+    .map((c, i) => ({ c, e: evidence[i] }))
+    .sort((a, b) => order(a.c) - order(b.c));
+  const end = moving.find((x) => x.r.id === "sleep"),
+    up = moving.find((x) => x.r.id === "wake"),
+    hours =
+      end?.steady && up?.steady ? one((up.usual + 1440 - end.usual) / 60) : 0;
+  return {
+    key: dayFitKey,
+    title: "Build my routine around my logs",
+    reason:
+      "Your recorded days run at different hours from your plan. This moves the whole day at once.",
+    evidence: [
+      "Based on " +
+        active.length +
+        " recorded days between " +
+        short(active[0]) +
+        " and " +
+        short(active.at(-1)!),
+      ...sorted.map((x) => x.e),
+    ],
+    limits:
+      (hours && hours < db.profile.sleepGoal - 0.5
+        ? "This copies your usual hours, which leave about " +
+          hours +
+          " h of sleep against your " +
+          db.profile.sleepGoal +
+          " h goal. "
+        : "") + "Supplement times and separate weekend times stay as they are.",
+    changes: sorted.map((x) => x.c),
+  };
+}
+
 export function proposals(db: DB, today: string): Proposal[] {
   const days = range(shift(today, -WINDOW), WINDOW),
     out: Proposal[] = [],
@@ -410,6 +540,9 @@ export function proposals(db: DB, today: string): Proposal[] {
     for (let i = 0; i < 12 && taken(ids, v); i++) v = clock(mins(v) - 5);
     return v;
   };
+
+  const whole = dayFit(db, days);
+  if (whole) out.push(whole);
 
   // 1. Sleep timing
   const nights = days.filter((d) => db.sleep[d]),
@@ -676,12 +809,18 @@ export function proposals(db: DB, today: string): Proposal[] {
     });
 
   // An answered suggestion stays quiet: four weeks after a no, two after a yes so it can be tried.
-  return out.filter((p) => {
+  const open = out.filter((p) => {
     const last = db.planLog.filter((e) => e.key === p.key).at(-1);
     return (
       !last || last.date < shift(today, last.status === "Approved" ? -14 : -28)
     );
   });
+  // While the whole day is on offer, single time changes would only compete with it.
+  return open.some((p) => p.key === dayFitKey)
+    ? open.filter(
+        (p) => p.key === dayFitKey || p.changes.every((c) => c.kind !== "time"),
+      )
+    : open;
 }
 
 export function describe(db: DB, c: PlanChange) {
