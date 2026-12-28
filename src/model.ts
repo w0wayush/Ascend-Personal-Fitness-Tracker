@@ -84,6 +84,13 @@ const taskLog = z.object({
 // and products have no representation here on purpose.
 const planChange = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("time"), id: str, before: time, after: time }),
+  // Empty means Saturday and Sunday follow the weekday time.
+  z.object({
+    kind: z.literal("weekend"),
+    id: str,
+    before: time.or(z.literal("")),
+    after: time.or(z.literal("")),
+  }),
   z.object({ kind: z.literal("days"), id: str, before: days, after: days }),
   z.object({
     kind: z.literal("session"),

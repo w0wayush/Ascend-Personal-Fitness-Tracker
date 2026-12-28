@@ -411,6 +411,40 @@ test("a whole routine is fitted to recorded days as one proposal, only on approv
     assert.equal(times.filter((t) => t === c.after).length, 1, c.id);
   assert.ok(!keys(db).includes("day-fit"), "settled once applied");
 });
+test("weekends are learned apart, offered after weekdays and leave weekdays alone", () => {
+  const db = lateWeek(14),
+    weekendDay = (d) => [0, 6].includes(m.dow(d)),
+    late = { wake: "14:30", am: "15:00", wind: "05:45", sleep: "06:15" };
+  for (const k of Object.keys(db.tasks)) {
+    const [d, id] = k.split("/");
+    if (weekendDay(d) && late[id]) db.tasks[k].time = late[id];
+  }
+  const day = m.proposals(db, TODAY).find((p) => p.key === "day-fit");
+  assert.equal(day.changes.find((c) => c.id === "wake").after, "11:30");
+  assert.ok(!keys(db).includes("weekend-fit"), "one step at a time");
+  m.applyChanges(db, day.changes);
+  const p = m.proposals(db, TODAY).find((x) => x.key === "weekend-fit");
+  assert.ok(p.changes.every((c) => c.kind === "weekend" && c.id !== "work"));
+  const weekdays = db.rules.map((r) => r.time);
+  m.applyChanges(db, p.changes);
+  m.schema.parse(db);
+  const at = (d, id) => m.planned(db, d).find((r) => r.id === id).time;
+  assert.equal(at("2026-12-26", "wake"), "14:30");
+  assert.equal(at("2026-12-27", "sleep"), "06:15");
+  assert.equal(at("2026-12-28", "wake"), "11:30");
+  assert.deepEqual(
+    db.rules.map((r) => r.time),
+    weekdays,
+  );
+  for (const d of ["2026-12-26", "2026-12-28"]) {
+    const t = m.planned(db, d).map((r) => r.time);
+    assert.equal(new Set(t).size, t.length, "no two reminders share a minute");
+  }
+  assert.ok(!keys(db).includes("weekend-fit"), "settled once applied");
+  // Undo restores "same as weekdays".
+  m.applyChanges(db, m.reversed(p.changes));
+  assert.equal(at("2026-12-26", "wake"), "11:30");
+});
 test("scattered days do not rebuild the routine", () => {
   const db = lateWeek(10);
   let i = 0;

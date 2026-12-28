@@ -56,9 +56,9 @@ Select the App target, set your signing team and choose your device. The provisi
 
 ### How suggestions work
 
-**Build my routine around my logs** appears in Insights after five recorded days, when the times of at least two steady activities differ from the plan by 30 minutes or more. It moves the whole day in one step that you can edit, approve and undo. Activities with too few entries keep their place between the others and are marked so. Supplement and separate weekend times never move.
+**Build my weekday routine around my logs** appears in Insights after five recorded weekdays, when the times of at least two steady activities differ from the plan by 30 minutes or more. It moves the whole day in one step that you can edit, approve and undo. Once it is answered, a separate weekend version appears if at least two recorded weekend days run at different hours. Activities with too few entries keep their place between the others and are marked so. Supplement times never move.
 
-Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time, a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times and to draft sleep for your review. Sleep and Wind down times before noon count as the evening before, so a 6:30 AM bedtime stays on the right day; other activities switch at 5 AM.
+Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time (weekday or weekend), a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times and to draft sleep for your review. Sleep and Wind down times before noon count as the evening before, so a 6:30 AM bedtime stays on the right day; other activities switch at 5 AM.
 
 ## Backup, restore and migration
 
@@ -135,7 +135,7 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 39 of 39 unit and server-contract tests passed, and 75 of 76 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 40 of 40 unit and server-contract tests passed, and 75 of 76 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 
