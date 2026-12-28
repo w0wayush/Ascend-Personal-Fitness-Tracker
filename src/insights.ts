@@ -53,6 +53,70 @@ const night = (t: string) => (mins(t) + 720) % 1440;
 const fromNight = (m: number) => clock(m + 720);
 const gap = (a: number, b: number) => ((a - b + 2160) % 1440) - 720;
 
+const tickedAt = (db: DB, iso: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: db.profile.zone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+export type SleepDraft = {
+  date: string;
+  bed: string;
+  wake: string;
+  hours: number;
+  odd: boolean;
+  note: string;
+};
+/**
+ * Nights with no sleep entry that can be read from the Sleep activity of one day and the Wake
+ * activity of the next. Drafts only: the user reviews them before anything is saved.
+ */
+export function sleepDrafts(db: DB, today: string): SleepDraft[] {
+  const at = (d: string, id: string) => {
+    const log = db.tasks[d + "/" + id],
+      plan = (
+        db.history[d]?.find((r) => r.id === id) ||
+        db.rules.find((r) => r.id === id)
+      )?.time;
+    if (log?.status !== "Completed" || !plan) return null;
+    return log.time && log.time !== plan
+      ? { t: log.time, by: "set", plan }
+      : log.doneAt
+        ? { t: tickedAt(db, log.doneAt), by: "ticked", plan }
+        : { t: plan, by: "plan", plan };
+  };
+  return range(shift(today, -WINDOW), WINDOW + 1).flatMap((date) => {
+    if (db.sleep[date]) return [];
+    let bed = at(shift(date, -1), "sleep");
+    const wake = at(date, "wake");
+    if (!bed || !wake) return [];
+    const length = () => ((mins(wake.t) - mins(bed!.t) + 1440) % 1440) / 60;
+    // Ticking Sleep after waking up says nothing about bedtime.
+    if (bed.by === "ticked" && length() < 3)
+      bed = { ...bed, t: bed.plan, by: "plan" };
+    if (bed.by === "plan" && wake.by === "plan") return [];
+    const hours = one(length()),
+      from = { set: "", ticked: " is when you ticked it", plan: " is planned" };
+    return [
+      {
+        date,
+        bed: bed.t,
+        wake: wake.t,
+        hours,
+        odd: hours < 3 || hours > 14,
+        note: [
+          ["Bedtime", bed.by],
+          ["Wake time", wake.by],
+        ]
+          .filter(([, by]) => by !== "set")
+          .map(([name, by]) => name + from[by as "plan"])
+          .join(" · "),
+      },
+    ];
+  });
+}
+
 /** Days on which at least one activity was completed or skipped. */
 export const activeDays = (db: DB, days: string[]) => {
   const marked = new Set(
@@ -216,12 +280,14 @@ export function findings(db: DB, today: string): Finding[] {
     }
     out.push({ label: "Weight", value: kg + " kg", detail });
   }
-  const lifts = [...new Set(db.workouts.map((w) => w.name))].flatMap((name) => {
+  const lifts = exercises(db).flatMap((name) => {
     const top = (ds: string[]) =>
       Math.max(
         0,
         ...db.workouts
-          .filter((w) => w.name === name && w.weight && ds.includes(w.date))
+          .filter(
+            (w) => sameName(w.name, name) && w.weight && ds.includes(w.date),
+          )
           .map((w) => w.weight),
       );
     const a = top(prior),
@@ -301,6 +367,20 @@ export function gaps(db: DB, today: string): string[] {
       "Sets are logged but the session is not marked complete on " +
         unmarked.map(short).join(", ") +
         ".",
+    );
+  for (const n of sleepDrafts(db, today).filter((x) => x.odd))
+    out.push(
+      "Check Sleep on " +
+        short(shift(n.date, -1)) +
+        " and Wake on " +
+        short(n.date) +
+        ": " +
+        say(n.bed) +
+        " to " +
+        say(n.wake) +
+        " is " +
+        n.hours +
+        " hours, so it is not offered as sleep.",
     );
   const used = days.filter(
     (d) =>
@@ -385,22 +465,39 @@ export function proposals(db: DB, today: string): Proposal[] {
           changes,
         });
       }
-    } else if (nights.length >= 7) {
-      const changes: PlanChange[] = [];
-      if (wake && Math.abs(gap(up, mins(wake.time))) >= 45)
+    } else {
+      // Nights that are all over the place have no usual time to match.
+      const steady = (a: number[]) =>
+          median(a.map((x) => Math.abs(x - median(a)))) <= 60,
+        changes: PlanChange[] = [];
+      if (
+        wake &&
+        steady(logs.map((s) => mins(s.wake))) &&
+        Math.abs(gap(up, mins(wake.time))) >= 45
+      )
         changes.push({
           kind: "time",
           id: "wake",
           before: wake.time,
           after: free(["wake"], clock(up)),
         });
-      if (Math.abs(gap(bed, night(sleep.time))) >= 45)
-        changes.push({
-          kind: "time",
-          id: "sleep",
-          before: sleep.time,
-          after: free(["sleep"], fromNight(bed)),
-        });
+      if (
+        steady(logs.map((s) => night(s.bed))) &&
+        Math.abs(gap(bed, night(sleep.time))) >= 45
+      ) {
+        const after = free(["sleep", "wind"], fromNight(bed));
+        changes.push({ kind: "time", id: "sleep", before: sleep.time, after });
+        if (wind)
+          changes.push({
+            kind: "time",
+            id: "wind",
+            before: wind.time,
+            after: free(
+              ["sleep", "wind"],
+              clock(mins(wind.time) + gap(mins(after), mins(sleep.time))),
+            ),
+          });
+      }
       if (changes.length)
         out.push({
           key: "sleep-align",
@@ -408,21 +505,15 @@ export function proposals(db: DB, today: string): Proposal[] {
           reason:
             "You are close to your sleep goal at different hours from the ones in your plan.",
           evidence,
-          limits: "Skip this if the recent hours were temporary.",
+          limits:
+            "Skip this if the recent hours were temporary. Other activities keep their times.",
           changes,
         });
     }
   }
 
   // 2. Activities regularly done at another time
-  const active = activeDays(db, days),
-    local = (iso: string) =>
-      new Intl.DateTimeFormat("en-GB", {
-        timeZone: db.profile.zone,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(new Date(iso));
+  const active = activeDays(db, days);
   const shifts = db.rules
     .filter(
       (r) =>
@@ -445,7 +536,9 @@ export function proposals(db: DB, today: string): Proposal[] {
             const other = db.tasks[d + "/" + x.id]?.doneAt;
             return other && Math.abs(Date.parse(other) - at) <= 600000;
           }).length;
-        return burst >= 3 ? [] : [{ d, t: local(log.doneAt), by: "ticked" }];
+        return burst >= 3
+          ? []
+          : [{ d, t: tickedAt(db, log.doneAt), by: "ticked" }];
       });
       if (seen.length < 5) return [];
       const deltas = seen.map((s) => gap(mins(s.t), mins(r.time))),
@@ -646,10 +739,49 @@ export function applyChanges(db: DB, changes: PlanChange[]) {
   }
 }
 
+const plain = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+export const sameName = (a: string, b: string) => plain(a) === plain(b);
+/** Exercises already logged, latest first, one spelling each: the one used most. */
+export function exercises(db: DB) {
+  const seen = new Map<string, { last: string; names: Map<string, number> }>();
+  for (const w of db.workouts) {
+    const x = seen.get(plain(w.name)) || { last: "", names: new Map() };
+    if (w.date > x.last) x.last = w.date;
+    x.names.set(w.name, (x.names.get(w.name) || 0) + 1);
+    seen.set(plain(w.name), x);
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.last.localeCompare(a.last))
+    .map((x) => [...x.names].sort((a, b) => b[1] - a[1])[0][0]);
+}
+/** Reuses a known spelling, so "leg Press" does not start a second history. */
+export const exerciseName = (db: DB, typed: string) =>
+  [
+    ...exercises(db),
+    ...Object.values(sessions).flatMap((l) => l.map(([n]) => n)),
+  ].find((n) => sameName(n, typed)) || typed.trim().replace(/\s+/g, " ");
+/** Every set line from the last day an exercise was logged, with equal neighbours joined. */
+export function lastSets(db: DB, name: string, before: string) {
+  const all = db.workouts.filter(
+      (w) => sameName(w.name, name) && w.date <= before,
+    ),
+    date = all
+      .map((w) => w.date)
+      .sort()
+      .at(-1),
+    out: { sets: number; reps: number; weight: number }[] = [];
+  for (const w of all.filter((x) => x.date === date)) {
+    const p = out.at(-1);
+    if (p && p.reps === w.reps && p.weight === w.weight) p.sets += w.sets;
+    else out.push({ sets: w.sets, reps: w.reps, weight: w.weight });
+  }
+  return out;
+}
+
 /** Last logged performance and a cautious next step for one exercise. */
 export function lastTime(db: DB, name: string, before: string, max?: number) {
   const all = db.workouts.filter(
-      (w) => w.name.toLowerCase() === name.toLowerCase() && w.date <= before,
+      (w) => sameName(w.name, name) && w.date <= before,
     ),
     date = all
       .map((w) => w.date)

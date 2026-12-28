@@ -1,5 +1,5 @@
 import { Capacitor } from "@capacitor/core";
-import { dateAt, schedule, shift, type DB } from "./model";
+import { dateAt, occursAt, schedule, shift, type DB } from "./model";
 export const native = Capacitor.isNativePlatform();
 export async function enableAlerts() {
   if (native) {
@@ -32,11 +32,12 @@ export function syncAlerts(db: DB) {
       now = Date.now();
     const notifications = [];
     let n = 1;
-    for (let i = 0; i < 14 && notifications.length < 60; i++) {
+    // Start from yesterday: its wind-down and sleep can still be ahead, after midnight.
+    for (let i = -1; i < 14 && notifications.length < 60; i++) {
       const d = shift(today, i);
       for (const r of schedule(db, d)) {
         if (r.status !== "Pending" || notifications.length >= 60) continue;
-        const wall = Temporal.PlainDateTime.from(d + "T" + r.time),
+        const wall = Temporal.PlainDateTime.from(occursAt(d, r.time, r.id)),
           at = new Date(
             wall.toZonedDateTime(zone, { disambiguation: "compatible" })
               .epochMilliseconds,

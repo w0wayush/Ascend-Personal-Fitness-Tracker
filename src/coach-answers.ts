@@ -1,12 +1,10 @@
 // On-device, rule-based coach answers. No network, no account. English, Hindi and Hinglish.
-import {clockAt,fmt,schedule,shift,totals,type DB,type Product} from './model'
+import {clockAt,fmt,isLate,schedule,shift,totals,type DB,type Product} from './model'
 import {names} from './release'
 import {FORBIDDEN_NOTE,FORBIDDEN_SUPPLEMENTS} from '../netlify/functions/lib/guard.mjs'
 const clock12=(t:string)=>{const [h,m]=t.split(':').map(Number);return (h%12||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM')}
 export const isHindi=(q:string)=>/[\u0900-\u097F]|\b(?:aaj|raat|kharid|khareed|baal|kya|kitna|kitni|maine|mujhe|baaki|nahi|lagana|lagau|paani|chahiye)\b/i.test(q)
-// 01:00 wind-down and 02:00 sleep belong to the night after the listed date.
-const late=(t:string)=>t<'05:00'
-const due=(t:{time:string},now:string)=>!late(t.time)&&t.time<=now
+const due=(t:{time:string;id:string},now:string)=>!isLate(t.time,t.id)&&t.time<=now
 const pname=(db:DB,id:string)=>db.products.find(p=>p.id===id)?.name
 const product=(p:Product)=>'• '+p.name+(p.brand?' ('+p.brand+')':'')+(p.size?' · '+p.size:'')+' — '+(p.url?(p.merchant||'link saved')+(p.offerPrice?', listed ₹'+p.offerPrice:'')+(p.verified?'':', link not yet verified'):'no link saved yet')
 export function buyList(db:DB,hi=false){
@@ -26,7 +24,7 @@ export function tonightPlan(db:DB,d:string,hi=false){
  return lines.join('\n')+'\n\n'+rule+(post?'\n'+post.instructions:'')
 }
 export function missingToday(db:DB,d:string,now:string,hi=false){
- const pending=schedule(db,d).filter(t=>t.status==='Pending'),overdue=pending.filter(t=>due(t,now)),later=pending.filter(t=>!due(t,now)&&!late(t.time))
+ const pending=schedule(db,d).filter(t=>t.status==='Pending'),overdue=pending.filter(t=>due(t,now)),later=pending.filter(t=>!due(t,now)&&!isLate(t.time,t.id))
  const list=(a:typeof pending)=>a.map(t=>clock12(t.time)+' · '+t.title).join('\n')
  return (overdue.length?(hi?'अभी बाकी:\n':'Overdue now:\n')+list(overdue):hi?'अभी कुछ भी बाकी नहीं है।':'Nothing is overdue right now.')+(later.length?'\n\n'+(hi?'आगे आने वाले:\n':'Still to come:\n')+list(later.slice(0,6)):'')
 }
@@ -49,6 +47,6 @@ export function localAnswer(q:string,db:DB,d:string,now=clockAt(db.profile.zone)
   return 'Recorded week · '+rows.filter(t=>t.status==='Completed').length+' completed of '+rows.length+' due activities. Open or skipped: '+(rows.filter(t=>t.status!=='Completed').slice(0,8).map(t=>fmt(t.date,{day:'numeric',month:'short'})+' '+t.title).join(', ')||'none')+'.'
  }
  if(/sleep|tired|recovery|नींद/i.test(q))return 'Your sleep target is '+p.sleepGoal+' hours. '+(db.sleep[d]?'Last logged sleep: '+db.sleep[d].hours+' hours. ':'')+'If you slept poorly, shorten evening project work and protect wind-down time.'
- if(/today|schedule|next|aaj|आज/i.test(q))return tasks.filter(t=>t.status==='Pending'&&!late(t.time)).map(t=>clock12(t.time)+' · '+t.title).join('\n')||'All activities have a recorded status.'
+ if(/today|schedule|next|aaj|आज/i.test(q))return tasks.filter(t=>t.status==='Pending'&&!isLate(t.time,t.id)).map(t=>clock12(t.time)+' · '+t.title).join('\n')||'All activities have a recorded status.'
  return 'I can check tonight’s care, today’s pending routines, what to buy, training, protein, water, supplements and sleep on this device. For an open-ended question, turn on online AI.'
 }

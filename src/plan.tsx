@@ -9,10 +9,12 @@ import {
   gaps,
   proposals,
   reversed,
+  sleepDrafts,
   WINDOW,
   type Proposal,
 } from "./insights";
 import { sessions } from "./training";
+import { useLogger } from "./tracking";
 import { Trends } from "./Trends";
 import { verifyReminderTime } from "./organize";
 import { choice, f, numeric, PageTitle, Section, useApp } from "./ui";
@@ -48,7 +50,9 @@ export function Insights() {
     found = findings(db, today),
     list = proposals(db, today),
     missing = gaps(db, today),
-    kept = adherence(db, today);
+    kept = adherence(db, today),
+    nights = sleepDrafts(db, today).filter((n) => !n.odd).length,
+    log = useLogger();
   const record = (
     s: DB,
     p: Proposal,
@@ -183,6 +187,20 @@ export function Insights() {
           </p>
         )}
       </Section>
+      {nights > 0 && (
+        <Section title="Sleep from your activities">
+          <p>
+            {nights === 1 ? "1 night has" : nights + " nights have"} no sleep
+            entry, but you recorded Sleep and Wake up times. Check them before
+            they are added.
+          </p>
+          <div className="actions">
+            <button className="primary" onClick={log.nights}>
+              Review {nights === 1 ? "1 night" : nights + " nights"}
+            </button>
+          </div>
+        </Section>
+      )}
       <Trends />
       <Section title="Last four weeks">
         {found.length ? (

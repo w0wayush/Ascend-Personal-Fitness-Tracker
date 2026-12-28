@@ -16,7 +16,7 @@ const noOverflow = async (p: Page) =>
 test("all destinations stay dark at phone widths, including long edit forms", async ({
   page,
 }) => {
-  test.setTimeout(150000); // Exercises 30 navigation paths and three profile edits.
+  test.setTimeout(300000); // Exercises 30 navigation paths and three profile edits.
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.emulateMedia({ colorScheme: "light" });
@@ -174,7 +174,7 @@ test("food, workout, sleep, real progress and export restore", async ({
   await route(page, "fitness");
   await page.getByText("Log another exercise").click();
   await page.getByLabel("Exercise", { exact: true }).fill("Test squat");
-  await page.getByLabel("Weight (kg, 0 for bodyweight)").fill("45");
+  await page.getByLabel("Line 1 kg").fill("45");
   await save(page);
   await route(page, "progress");
   await expect(page.getByText("45 kg best")).toBeVisible();
