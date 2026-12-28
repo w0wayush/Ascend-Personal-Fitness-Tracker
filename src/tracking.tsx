@@ -13,6 +13,7 @@ import {
 import { dow, fmt, planned, schedule, shift, totals, type DB } from "./model";
 import { activeDays, lastTime } from "./insights";
 import { preparePhoto } from "./photo";
+import { PrivatePhoto } from "./PrivatePhoto";
 import { noFuture, sleepHours, weighIn } from "./amounts";
 import { sessions } from "./training";
 import { week } from "./catalog";
@@ -508,7 +509,12 @@ function DayInput() {
       aria-label="Tracking date"
       type="date"
       value={day}
-      onChange={(e) => e.target.value && choose(e.target.value)}
+      onChange={(e) => {
+        // Browsers without a date picker show a text box, so this can be any text.
+        const d = e.target.value;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)))
+          choose(d);
+      }}
     />
   );
 }
@@ -1070,8 +1076,8 @@ export function Progress() {
                       </option>
                     ))}
                   </select>
-                  <img
-                    src={photos[+val]?.photo}
+                  <PrivatePhoto
+                    value={photos[+val]?.photo}
                     alt={kind + " on " + photos[+val]?.date}
                   />
                 </label>
@@ -1111,9 +1117,9 @@ export function Progress() {
                   </small>
                 </span>
                 {c.photo && (
-                  <img
+                  <PrivatePhoto
                     className="thumb"
-                    src={c.photo}
+                    value={c.photo}
                     alt={"Private " + c.kind + " check-in"}
                   />
                 )}

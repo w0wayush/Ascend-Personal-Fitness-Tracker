@@ -56,6 +56,7 @@ test("private photo comparison, food catalog, product approval and exercise rest
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
+  await page.locator(".comparison").scrollIntoViewIfNeeded();
   await expect(page.locator(".comparison img")).toHaveCount(2);
   await expect(page.locator(".comparison img").first()).toHaveAttribute(
     "src",

@@ -1,5 +1,12 @@
 ﻿import { z } from "zod";
-import { createStore, get, set, update, promisifyRequest } from "idb-keyval";
+import {
+  createStore,
+  get,
+  getMany,
+  set,
+  update,
+  promisifyRequest,
+} from "idb-keyval";
 import {
   allDays,
   bodyText,
@@ -114,7 +121,11 @@ const check = z.object({
   haircut: str,
   styling: num.max(5),
   note: str,
-  photo: str.regex(/^$|^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/),
+  // Kept in its own record and referenced here. Backups, and records from earlier versions, hold the
+  // image itself.
+  photo: str.regex(
+    /^$|^photo\/[\w-]+$|^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/,
+  ),
   kind: z.enum(["Face", "Hairline", "Physique"]),
 });
 const profile = z
@@ -186,7 +197,10 @@ export type Rule = z.infer<typeof rule>;
 export type Product = z.infer<typeof product>;
 export type PlanChange = z.infer<typeof planChange>;
 export type Profile = DB["profile"];
-export type Mutate = (fn: (db: DB) => void) => Promise<void>;
+export type Mutate = (
+  fn: (db: DB) => void,
+  options?: { restoring?: boolean },
+) => Promise<void>;
 export const id = () => crypto.randomUUID();
 export const dateAt = (zone: string, now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", {
@@ -668,9 +682,67 @@ export function migrate(raw: Legacy): DB {
   return schema.parse(db);
 }
 const store = createStore("ascend-personal-os", "data");
+const isRef = (p: unknown): p is string =>
+  typeof p === "string" && p.startsWith("photo/");
+const inline = (db: DB) => db.checks.some((c) => c.photo.startsWith("data:"));
+const refsIn = (data: any): string[] =>
+  Array.isArray(data?.checks)
+    ? data.checks.map((c: any) => c?.photo).filter(isRef)
+    : [];
+/** Stores the state, with each photo in its own record, inside the caller's transaction. */
+function putState(objectStore: IDBObjectStore, state: DB) {
+  for (const c of state.checks)
+    if (c.photo.startsWith("data:")) {
+      const key = "photo/" + id();
+      objectStore.put(c.photo, key);
+      c.photo = key;
+    }
+  objectStore.put(state, "state");
+}
+/** Deletes photos that neither the state nor any safety copy uses. */
+async function sweepPhotos(objectStore: IDBObjectStore, state: DB) {
+  const used = new Set(refsIn(state));
+  for (const key of Object.keys(snapshotLabels))
+    for (const ref of refsIn(await promisifyRequest(objectStore.get(key))))
+      used.add(ref);
+  const keys = await promisifyRequest(
+    objectStore.getAllKeys(IDBKeyRange.bound("photo/", "photo/\uffff")),
+  );
+  for (const key of keys) if (!used.has(String(key))) objectStore.delete(key);
+}
+export const loadPhoto = async (value: string) =>
+  isRef(value) ? await get<string>(value, store) : value;
+/** A self-contained copy for export, in the same format as earlier backups. */
+export async function withPhotos<T>(
+  data: T,
+): Promise<{ data: T; missing: number }> {
+  const refs = refsIn(data);
+  if (!refs.length) return { data, missing: 0 };
+  const found = new Map(
+    (await getMany<string>(refs, store)).map((p, i) => [refs[i], p]),
+  );
+  let missing = 0;
+  const checks = (data as any).checks.map((c: any) => {
+    if (!isRef(c?.photo)) return c;
+    const photo = found.get(c.photo);
+    if (!photo) missing++;
+    return { ...c, photo: photo || "" };
+  });
+  return { data: { ...data, checks }, missing };
+}
 export async function read() {
   const existing = await get("state", store);
-  if (existing?.revision === REVISION) return schema.parse(existing);
+  if (existing?.revision === REVISION) {
+    const state = schema.parse(existing);
+    if (!inline(state)) return state;
+    // Photos saved by earlier versions move out once. If that fails, for example when storage is
+    // full, nothing has changed and the photos still open from where they were.
+    try {
+      return await change(() => {});
+    } catch {
+      return state;
+    }
+  }
   // Snapshots are written before any migration touches stored data, and never overwritten.
   if (existing?.revision === 1)
     await update("pre-2.1-final", (previous) => previous ?? existing, store);
@@ -684,28 +756,46 @@ export async function read() {
     const legacy = saved ? null : localStorage.getItem("transformOS");
     const raw = saved ?? (legacy ? JSON.parse(legacy) : null);
     const next = raw ? migrate(raw) : initial();
-    objectStore.put(next, "state");
+    putState(objectStore, next);
     await promisifyRequest(objectStore.transaction);
     return next;
   });
 }
-export async function change(fn: (s: DB) => void) {
-  let result: DB;
-  await update<DB>(
-    "state",
-    (old) => {
+export async function change(
+  fn: (s: DB) => void,
+  { restoring = false }: { restoring?: boolean } = {},
+) {
+  // One transaction: the state, its photos and the pre-restore copy are saved together or not at all.
+  return store("readwrite", async (objectStore) => {
+    try {
+      const old = await promisifyRequest<DB | undefined>(
+        objectStore.get("state"),
+      );
       if (!old) throw Error("Storage unavailable");
+      const before = refsIn(old);
+      // The workspace being replaced is kept on this device so a mistaken restore can be undone.
+      if (restoring) objectStore.put(old, "pre-restore");
       // Fields added after this workspace was last written.
       old.planLog ??= [];
       fn(old);
       const today = dateAt(old.profile.zone);
       old.history[today] = planned(old, today);
-      result = schema.parse(old);
+      const result = schema.parse(old);
+      putState(objectStore, result);
+      const after = new Set(refsIn(result));
+      if (restoring || before.some((ref) => !after.has(ref)))
+        await sweepPhotos(objectStore, result);
+      await promisifyRequest(objectStore.transaction);
       return result;
-    },
-    store,
-  );
-  return result!;
+    } catch (err) {
+      try {
+        objectStore.transaction.abort();
+      } catch {
+        // Already finished or aborted.
+      }
+      throw err;
+    }
+  });
 }
 
 // Unvalidated copy, so records stay exportable even when they cannot be opened.
@@ -715,8 +805,10 @@ export const markExported = () =>
   set("last-export", new Date().toISOString(), store);
 export const lastExport = () => get<string>("last-export", store);
 
-export const snapshot = (key: "pre-restore", data: unknown) =>
-  set(key, data, store);
+// Stays out of the state, so it is never part of a backup or sent as tracker data.
+export const coachCode = () => get<string>("coach-code", store);
+export const saveCoachCode = (code: string) => set("coach-code", code, store);
+
 export const snapshotLabels = {
   "pre-2.1": "Original data before ASCEND 2.1",
   "pre-2.1-final": "Data before the 2.1 final update",

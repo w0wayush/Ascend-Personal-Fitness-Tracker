@@ -6,14 +6,15 @@ import { validateDrafts, withSafetyNote, FORBIDDEN_NOTE } from "../netlify/funct
 const DATE = "2026-12-07";
 const PRIOR = "2026-12-06";
 const KEY = "unit-test-placeholder-not-a-real-key";
-const req = (method, body) =>
+const CODE = "unit-test-access-code";
+const req = (method, body, code = CODE) =>
   new Request("https://ascend.example/api/coach", {
     method,
-    headers: { "Content-Type": "application/json", Origin: "capacitor://localhost" },
+    headers: { "Content-Type": "application/json", Origin: "capacitor://localhost", ...(code ? { "X-Ascend-Code": code } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
 const useEnv = (values) => {
-  globalThis.Netlify = { env: { get: (k) => ({ ASCEND_RETRY_MS: "0", ...values })[k] } };
+  globalThis.Netlify = { env: { get: (k) => ({ ASCEND_RETRY_MS: "0", ASCEND_ACCESS_CODE: CODE, ...values })[k] } };
 };
 const activities = [DATE, PRIOR].flatMap((date) =>
   [
@@ -214,4 +215,32 @@ test("a missed action is still recovered when the app offers its generic observa
   const run = (transcript) => validateDrafts({ drafts: [], transcript, today: DATE, activities: offered }).drafts.map((d) => d.id);
   assert.deepEqual(run("used conditioner"), ["step/hair/conditioner"]);
   assert.deepEqual(run("I did something else"), []);
+});
+
+test("the provider is never called without the owner's access code", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => (calls++, completion("Hello")));
+  const ask = { mode: "coach", question: "Today?" };
+  for (const [env, code, status, reason] of [
+    [{ ASCEND_ACCESS_CODE: undefined }, CODE, 503, "access_not_configured"],
+    [{ ASCEND_ACCESS_CODE: "short" }, "short", 503, "access_not_configured"],
+    [{}, "", 401, "access_denied"],
+    [{}, "wrong-code-of-any-length-at-all", 401, "access_denied"],
+  ]) {
+    useEnv({ GROQ_API_KEY: KEY, ...env });
+    // Netlify passes a second argument; nothing in it may switch the check off.
+    const res = await handler(req("POST", ask, code), { local: true });
+    const body = await res.text();
+    assert.equal(res.status, status);
+    assert.equal(JSON.parse(body).code, reason);
+    assert.ok(!body.includes(CODE));
+  }
+  assert.equal(calls, 0);
+  useEnv({ GROQ_API_KEY: KEY });
+  assert.equal((await handler(req("POST", { ...ask, pad: "x".repeat(70000) }))).status, 413);
+  assert.equal(calls, 0);
+  assert.equal((await handler(req("POST", ask))).status, 200);
+  assert.equal(calls, 1);
+  const cors = await handler(req("OPTIONS", undefined, ""));
+  assert.match(cors.headers.get("access-control-allow-headers"), /X-Ascend-Code/);
 });

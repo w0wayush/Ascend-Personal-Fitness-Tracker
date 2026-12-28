@@ -686,11 +686,36 @@ dialog header {
   max-height: 320px;
   object-fit: contain;
 }
-.thumb {
+.photo {
+  display: grid;
+  place-items: center;
+  min-height: 54px;
+}
+.photo.thumb {
   width: 54px;
   height: 54px;
-  object-fit: cover;
+  flex: none;
+  overflow: hidden;
   border-radius: 6px;
+  font-size: 10px;
+}
+.photo.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0 8px;
+  margin: 8px 0;
+}
+.access .secondary {
+  margin-bottom: 12px;
+}
+.access small {
+  grid-column: 1 / -1;
 }
 label {
   display: grid;
@@ -1071,6 +1096,8 @@ button.data-row > svg {
   font-weight: 600;
 }
 .trend-plot {
+  /* The chart is redrawn a moment after the screen narrows; it must not widen the page meanwhile. */
+  overflow: hidden;
   touch-action: pan-y;
   border-radius: 6px;
 }

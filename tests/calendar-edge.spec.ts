@@ -18,11 +18,13 @@ test("monthly photos appear on the first and DST sleep uses elapsed hours", asyn
   // Sleep cannot be logged for a future date, so move to the morning the clocks change.
   await page.clock.setSystemTime(new Date("2026-03-08T14:00:00Z"));
   await page.goto("/#progress");
-  await page.getByLabel("Tracking date").fill("2026-03-08");
+  // The app moves to the new day by itself.
+  await expect(page.getByLabel("Tracking date")).toHaveValue("2026-03-08");
   await page.getByRole("button", { name: "Log sleep" }).click();
   await page.getByLabel("Bedtime", { exact: true }).fill("23:00");
   await page.getByLabel("Wake time", { exact: true }).fill("07:00");
   await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 20000 });
   await expect(
     page.getByRole("heading", { name: "7 h", exact: true }),
   ).toBeVisible();
@@ -48,4 +50,17 @@ test("iPhone landscape keeps its navigation inside the viewport", async ({
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+});
+
+test("text that is not a date never blanks the page", async ({ page }) => {
+  await page.goto("/#progress");
+  const field = page.getByLabel("Tracking date");
+  // Browsers without a date picker show a plain text box.
+  await field.evaluate((e: HTMLInputElement) => (e.type = "text"));
+  for (const bad of ["2026-03-082026-03-08", "2026-13-45", "today", ""]) {
+    await field.fill(bad);
+    await expect(page.getByRole("heading", { name: "Progress" })).toBeVisible();
+  }
+  await field.fill("2026-01-05");
+  await expect(field).toHaveValue("2026-01-05");
 });
