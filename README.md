@@ -49,12 +49,16 @@ Select the App target, set your signing team and choose your device. The provisi
 - **Home** shows the next activity with a one-tap **Done** button and a ring for the day’s progress.
 - **Insights → Trends** charts sleep, protein, water and weight over 2, 4 or 12 weeks. Days you did not log stay empty.
 - **AI Coach → Preview log** reads typed or dictated amounts, such as “200 g paneer, 500 ml water, slept 2 to 9:30, weight 70.5”. Check, edit or leave out each one, then approve them together. This works offline, in English, Hindi and Hinglish, and these amounts are not sent to the online provider.
+- **A whole day in one go:** type or dictate “on 28th December I woke up at 11:30 am, started work at 12 pm, gym at 8:30 pm”, then tap **Preview log**. Check the times and approve them together. Activity times are read on the device, in English only.
+- **Dictate** shows words as you speak and keeps listening through pauses until you tap Stop. If the phone blocks it, use the microphone on the keyboard.
 - Tap any food, exercise or check-in entry to correct or remove it. Entries cannot be dated in the future.
 - Between midnight and 5 AM, Home offers to log to the evening you are still finishing.
 
 ### How suggestions work
 
-Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time, a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times and to draft sleep for your review. Sleep and Wind down times before noon count as the evening before, so a 6:30 AM bedtime stays on the right day; other activities switch at 5 AM.
+**Build my weekday routine around my logs** appears in Insights after five recorded weekdays, when the times of at least two steady activities differ from the plan by 30 minutes or more. It moves the whole day in one step that you can edit, approve and undo. Once it is answered, a separate weekend version appears if at least two recorded weekend days run at different hours. Activities with too few entries keep their place between the others and are marked so. Supplement times never move.
+
+Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time (weekday or weekend), a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times and to draft sleep for your review. Sleep and Wind down times before noon count as the evening before, so a 6:30 AM bedtime stays on the right day; other activities switch at 5 AM.
 
 ## Backup, restore and migration
 
@@ -108,6 +112,10 @@ node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 
 Set it as `ASCEND_ACCESS_CODE` in the Netlify site’s environment variables and redeploy. The app asks for it the first time the online coach refuses a request, keeps it on that device only, and leaves it out of backups.
 
+### Deploying from a private repository
+
+On some Netlify plans, a private repository only builds when Netlify recognises the author of the newest commit. If a deploy says “Unrecognized Git contributor”, push to `ascend-app` and merge it into `main` on GitHub while signed in as the site owner. Free sites may also show a “Powered by Netlify” badge; the app keeps its bottom buttons above it.
+
 The user explicitly enables online AI. Questions send the typed question and a limited daily summary. Parsing first reads amounts of food, water, sleep and weight on the device, then sends the remaining text, date and allowed activity IDs and names. The server requests `store: false`, has a per-IP rate-limit configuration, and never receives local photos through the coach interface. The provider’s own data handling terms still apply. Device or browser speech recognition can use its own speech service. On devices without web speech recognition, use iOS keyboard dictation.
 
 ## Verification and limits
@@ -127,7 +135,7 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 35 of 35 unit and server-contract tests passed, and 69 of 70 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 40 of 40 unit and server-contract tests passed, and 75 of 76 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 

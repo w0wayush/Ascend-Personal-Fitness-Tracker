@@ -42,7 +42,8 @@ function Diff({ changes }: { changes: PlanChange[] }) {
 function commit(db: DB, changes: PlanChange[]) {
   applyChanges(db, changes);
   for (const c of changes)
-    if (c.kind === "time" || c.kind === "days") verifyReminderTime(db, c.id);
+    if (c.kind === "time" || c.kind === "weekend" || c.kind === "days")
+      verifyReminderTime(db, c.id);
 }
 export function Insights() {
   const { db, today, save, open, toast } = useApp(),
@@ -93,7 +94,7 @@ export function Insights() {
       action: "Approve edited change",
       fields: p.changes.map((c, i) => {
         const label = describe(db, c).what;
-        return c.kind === "time"
+        return c.kind === "time" || c.kind === "weekend"
           ? f("c" + i, label, c.after, "time", { required: true })
           : c.kind === "session"
             ? choice("c" + i, label, c.after, Object.keys(sessions))

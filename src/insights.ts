@@ -396,6 +396,167 @@ export function gaps(db: DB, today: string): string[] {
   return out;
 }
 
+const dayFitKey = "day-fit",
+  weekendFitKey = "weekend-fit";
+/**
+ * One proposal that fits a whole weekday, or a whole weekend day, to the times actually recorded.
+ * Well-recorded activities use their usual time; the rest keep their place between those.
+ * Weekdays and weekends are learned apart. Supplements never move.
+ */
+function dayFit(db: DB, days: string[], weekend: boolean): Proposal | null {
+  const all = activeDays(db, days),
+    ours = (w: number) => [0, 6].includes(w) === weekend,
+    active = all.filter((d) => ours(dow(d))),
+    // A four-week window holds few weekends, so two agreeing days are enough there.
+    enough = weekend ? 2 : 3,
+    current = (r: DB["rules"][number]) => (weekend && r.weekend) || r.time;
+  if (all.length < 5 || active.length < (weekend ? 2 : 5)) return null;
+  // Minutes on one line that runs from morning to late night, so 04:00 sorts after 23:00.
+  const line = (t: string, id: string) => mins(t) + (isLate(t, id) ? 1440 : 0);
+  const rows = db.rules
+    .filter((r) => r.category !== "Supplements" && r.days.some(ours))
+    .map((r) => {
+      const seen = active.flatMap((d) => {
+        const log = db.tasks[d + "/" + r.id],
+          plan = db.history[d]?.find((x) => x.id === r.id)?.time;
+        if (!log || log.status === "Skipped") return [];
+        // A time the user set, or a completed activity that says when it happened.
+        if (log.time && (log.time !== plan || !log.doneAt))
+          return log.status === "Completed" || log.time !== plan
+            ? [line(log.time, r.id)]
+            : [];
+        if (log.status !== "Completed" || !log.doneAt) return [];
+        const at = Date.parse(log.doneAt),
+          burst = (db.history[d] || []).filter((x) => {
+            const other = db.tasks[d + "/" + x.id]?.doneAt;
+            return other && Math.abs(Date.parse(other) - at) <= 600000;
+          }).length;
+        return burst >= 3 ? [] : [line(tickedAt(db, log.doneAt), r.id)];
+      });
+      const now = line(current(r), r.id),
+        usual = seen.length ? median(seen) : now,
+        steady =
+          seen.length >= enough &&
+          median(seen.map((x) => Math.abs(x - usual))) <= 90;
+      return { r, now, usual, n: seen.length, steady };
+    })
+    .sort((a, b) => a.now - b.now);
+  const anchors = rows.filter((x) => x.steady);
+  if (
+    anchors.length < 3 ||
+    anchors.filter((x) => Math.abs(x.usual - x.now) >= 30).length < 2
+  )
+    return null;
+  const place = (now: number) => {
+    const a = anchors.filter((x) => x.now <= now).at(-1),
+      b = anchors.find((x) => x.now > now);
+    if (!a || !b) return now + (a || b)!.usual - (a || b)!.now;
+    return (
+      a.usual +
+      ((now - a.now) / (b.now - a.now)) * Math.max(0, b.usual - a.usual)
+    );
+  };
+  const changes: PlanChange[] = [],
+    evidence: string[] = [],
+    moving = rows.map((x) => {
+      // One or two entries are used only when they are plausible for that activity.
+      const few =
+        !x.steady &&
+        x.n > 0 &&
+        x.n < enough &&
+        Math.abs(x.usual - x.now) <= 360;
+      return { ...x, few, to: x.steady || few ? x.usual : place(x.now) };
+    }),
+    used = new Set(
+      db.rules
+        .flatMap((r) =>
+          rows.some((x) => x.r.id === r.id)
+            ? weekend
+              ? []
+              : [r.weekend]
+            : weekend
+              ? [current(r)]
+              : [r.time, r.weekend],
+        )
+        .filter(Boolean),
+    );
+  // Well-recorded activities take their slot first; reminders never share a minute.
+  for (const x of [
+    ...moving.filter((x) => x.steady),
+    ...moving.filter((x) => !x.steady),
+  ]) {
+    let v = Math.round(x.to / 5) * 5;
+    if (Math.abs(v - x.now) < 10) v = x.now;
+    while (used.has(clock(v))) v += 5;
+    const after = clock(v);
+    // Crossing the night boundary would move the activity to another date.
+    if (isLate(after, x.r.id) !== isLate(current(x.r), x.r.id)) {
+      used.add(current(x.r));
+      continue;
+    }
+    used.add(after);
+    if (after === current(x.r)) continue;
+    changes.push(
+      weekend
+        ? { kind: "weekend", id: x.r.id, before: x.r.weekend, after }
+        : { kind: "time", id: x.r.id, before: x.r.time, after },
+    );
+    evidence.push(
+      x.r.title +
+        (x.steady
+          ? ": usual time over " + x.n + " recorded days"
+          : x.few
+            ? ": recorded on only " +
+              (x.n === 1 ? "1 day" : x.n + " days") +
+              ", so check it"
+            : ": no steady record, so it keeps its place between the others"),
+    );
+  }
+  if (changes.length < 2) return null;
+  const order = (c: PlanChange) =>
+    c.kind === "time" || c.kind === "weekend" ? line(c.after, c.id) : 0;
+  const sorted = changes
+    .map((c, i) => ({ c, e: evidence[i] }))
+    .sort((a, b) => order(a.c) - order(b.c));
+  const end = moving.find((x) => x.r.id === "sleep"),
+    up = moving.find((x) => x.r.id === "wake"),
+    hours =
+      end?.steady && up?.steady ? one((up.usual + 1440 - end.usual) / 60) : 0;
+  return {
+    key: weekend ? weekendFitKey : dayFitKey,
+    title: weekend
+      ? "Build my weekend routine around my logs"
+      : "Build my weekday routine around my logs",
+    reason: weekend
+      ? "Your Saturdays and Sundays run at different hours. This sets separate weekend times and leaves weekdays alone."
+      : "Your recorded weekdays run at different hours from your plan. This moves the whole day at once.",
+    evidence: [
+      "Based on " +
+        active.length +
+        (weekend ? " recorded weekend days" : " recorded weekdays") +
+        " between " +
+        short(active[0]) +
+        " and " +
+        short(active.at(-1)!),
+      ...sorted.map((x) => x.e),
+    ],
+    limits:
+      (hours && hours < db.profile.sleepGoal - 0.5
+        ? "This copies your usual hours, which leave about " +
+          hours +
+          " h of sleep against your " +
+          db.profile.sleepGoal +
+          " h goal. "
+        : "") +
+      (weekend
+        ? "Only " +
+          active.length +
+          " weekend days are behind this, so check each time. Supplement times stay as they are."
+        : "Supplement times stay as they are. Weekends follow these times unless they have their own; if your weekend logs differ, weekend times are suggested next."),
+    changes: sorted.map((x) => x.c),
+  };
+}
+
 export function proposals(db: DB, today: string): Proposal[] {
   const days = range(shift(today, -WINDOW), WINDOW),
     out: Proposal[] = [],
@@ -410,6 +571,11 @@ export function proposals(db: DB, today: string): Proposal[] {
     for (let i = 0; i < 12 && taken(ids, v); i++) v = clock(mins(v) - 5);
     return v;
   };
+
+  for (const weekend of [false, true]) {
+    const whole = dayFit(db, days, weekend);
+    if (whole) out.push(whole);
+  }
 
   // 1. Sleep timing
   const nights = days.filter((d) => db.sleep[d]),
@@ -676,12 +842,21 @@ export function proposals(db: DB, today: string): Proposal[] {
     });
 
   // An answered suggestion stays quiet: four weeks after a no, two after a yes so it can be tried.
-  return out.filter((p) => {
+  const open = out.filter((p) => {
     const last = db.planLog.filter((e) => e.key === p.key).at(-1);
     return (
       !last || last.date < shift(today, last.status === "Approved" ? -14 : -28)
     );
   });
+  // While the whole weekday is on offer, single time changes would only compete with it. The weekend
+  // is worked out from the weekday times, so it waits for that answer.
+  return open.some((p) => p.key === dayFitKey)
+    ? open.filter(
+        (p) =>
+          p.key === dayFitKey ||
+          p.changes.every((c) => c.kind !== "time" && c.kind !== "weekend"),
+      )
+    : open;
 }
 
 export function describe(db: DB, c: PlanChange) {
@@ -690,19 +865,25 @@ export function describe(db: DB, c: PlanChange) {
   const title = (id: string) => db.rules.find((r) => r.id === id)?.title || id;
   return c.kind === "time"
     ? { what: title(c.id), before: say(c.before), after: say(c.after) }
-    : c.kind === "days"
-      ? { what: title(c.id), before: days(c.before), after: days(c.after) }
-      : c.kind === "session"
-        ? {
-            what: week[c.day],
-            before: c.before.split(" — ").pop()!,
-            after: c.after.split(" — ").pop()!,
-          }
-        : {
-            what: "Profile weight",
-            before: c.before + " kg",
-            after: c.after + " kg",
-          };
+    : c.kind === "weekend"
+      ? {
+          what: title(c.id) + " · Sat and Sun",
+          before: c.before ? say(c.before) : "Weekday time",
+          after: c.after ? say(c.after) : "Weekday time",
+        }
+      : c.kind === "days"
+        ? { what: title(c.id), before: days(c.before), after: days(c.after) }
+        : c.kind === "session"
+          ? {
+              what: week[c.day],
+              before: c.before.split(" — ").pop()!,
+              after: c.after.split(" — ").pop()!,
+            }
+          : {
+              what: "Profile weight",
+              before: c.before + " kg",
+              after: c.after + " kg",
+            };
 }
 export const reversed = (changes: PlanChange[]) =>
   changes.map(
@@ -731,6 +912,9 @@ export function applyChanges(db: DB, changes: PlanChange[]) {
       if (c.kind === "time") {
         if (r.time !== c.before) stale();
         r.time = c.after;
+      } else if (c.kind === "weekend") {
+        if (r.weekend !== c.before) stale();
+        r.weekend = c.after;
       } else {
         if (r.days.join() !== c.before.join()) stale();
         r.days = [...c.after];

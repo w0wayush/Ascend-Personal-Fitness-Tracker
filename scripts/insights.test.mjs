@@ -8,7 +8,7 @@ globalThis.indexedDB = { open: () => ({}) };
 const bundle = await build({
   stdin: {
     contents:
-      'export * from "./src/insights";export {initial,schema,migrate,planned,shift,dow,isLate,occursAt,nightEnds} from "./src/model";export {relevantData,localDrafts} from "./src/coach-data"',
+      'export * from "./src/insights";export {initial,schema,migrate,planned,shift,dow,isLate,occursAt,nightEnds} from "./src/model";export {relevantData,localDrafts} from "./src/coach-data";export {parseDay,applyDay,plainDates} from "./src/day"',
     resolveDir: process.cwd(),
     loader: "ts",
   },
@@ -366,4 +366,148 @@ test("exercise names share one history and sets come back line by line", () => {
     { sets: 1, reps: 7, weight: 95 },
   ]);
   assert.deepEqual(m.lastSets(db, "Squat", back(10)), []);
+});
+
+const lateWeek = (n) => {
+  const db = workspace(),
+    at = {
+      wake: "11:30",
+      am: "11:50",
+      work: "12:00",
+      gym: "20:30",
+      dinner: "23:40",
+      wind: "04:00",
+      sleep: "04:50",
+    };
+  for (let i = 1; i <= n; i++)
+    for (const [id, time] of Object.entries(at))
+      if (db.history[back(i)].some((r) => r.id === id))
+        db.tasks[back(i) + "/" + id] = { status: "Completed", note: "", time };
+  return db;
+};
+test("a whole routine is fitted to recorded days as one proposal, only on approval", () => {
+  assert.deepEqual(keys(lateWeek(4)), [], "four days are not a pattern");
+  const db = lateWeek(10),
+    before = structuredClone(db),
+    list = m.proposals(db, TODAY),
+    p = list.find((x) => x.key === "day-fit");
+  assert.ok(p);
+  assert.deepEqual(db, before, "suggesting changes nothing");
+  assert.equal(
+    list.filter((x) => x.changes.some((c) => c.kind === "time")).length,
+    1,
+  );
+  const to = Object.fromEntries(p.changes.map((c) => [c.id, c.after]));
+  assert.equal(to.wake, "11:30");
+  assert.equal(to.work, "12:00");
+  assert.equal(to.sleep, "04:50");
+  assert.equal(to.gym, undefined, "already on time");
+  assert.ok(to.lunch > "12:00" && to.lunch < "20:30", "unrecorded keeps place");
+  assert.ok(!Object.keys(to).some((id) => id.startsWith("supp")));
+  m.applyChanges(db, p.changes);
+  m.schema.parse(db);
+  const times = db.rules.map((r) => r.time);
+  for (const c of p.changes)
+    assert.equal(times.filter((t) => t === c.after).length, 1, c.id);
+  assert.ok(!keys(db).includes("day-fit"), "settled once applied");
+});
+test("weekends are learned apart, offered after weekdays and leave weekdays alone", () => {
+  const db = lateWeek(14),
+    weekendDay = (d) => [0, 6].includes(m.dow(d)),
+    late = { wake: "14:30", am: "15:00", wind: "05:45", sleep: "06:15" };
+  for (const k of Object.keys(db.tasks)) {
+    const [d, id] = k.split("/");
+    if (weekendDay(d) && late[id]) db.tasks[k].time = late[id];
+  }
+  const day = m.proposals(db, TODAY).find((p) => p.key === "day-fit");
+  assert.equal(day.changes.find((c) => c.id === "wake").after, "11:30");
+  assert.ok(!keys(db).includes("weekend-fit"), "one step at a time");
+  m.applyChanges(db, day.changes);
+  const p = m.proposals(db, TODAY).find((x) => x.key === "weekend-fit");
+  assert.ok(p.changes.every((c) => c.kind === "weekend" && c.id !== "work"));
+  const weekdays = db.rules.map((r) => r.time);
+  m.applyChanges(db, p.changes);
+  m.schema.parse(db);
+  const at = (d, id) => m.planned(db, d).find((r) => r.id === id).time;
+  assert.equal(at("2026-12-26", "wake"), "14:30");
+  assert.equal(at("2026-12-27", "sleep"), "06:15");
+  assert.equal(at("2026-12-28", "wake"), "11:30");
+  assert.deepEqual(
+    db.rules.map((r) => r.time),
+    weekdays,
+  );
+  for (const d of ["2026-12-26", "2026-12-28"]) {
+    const t = m.planned(db, d).map((r) => r.time);
+    assert.equal(new Set(t).size, t.length, "no two reminders share a minute");
+  }
+  assert.ok(!keys(db).includes("weekend-fit"), "settled once applied");
+  // Undo restores "same as weekdays".
+  m.applyChanges(db, m.reversed(p.changes));
+  assert.equal(at("2026-12-26", "wake"), "11:30");
+});
+test("scattered days do not rebuild the routine", () => {
+  const db = lateWeek(10);
+  let i = 0;
+  for (const k of Object.keys(db.tasks))
+    db.tasks[k].time = ["06:00", "10:30", "15:00", "19:30", "23:30"][i++ % 5];
+  assert.ok(!keys(db).includes("day-fit"));
+});
+test("a spoken day becomes timed activities on the stated date", () => {
+  const db = workspace(),
+    read = (t) => m.parseDay(db, t, TODAY),
+    brief = (t) =>
+      read(t).entries.map((e) => [e.date.slice(5), e.id, e.time].join(" "));
+  // Dictation gives no punctuation.
+  assert.deepEqual(
+    brief(
+      "On 20th December I woke up at 11:30 a.m. had lunch at 2 went to gym at 8:30 PM dinner at 11:15 PM and slept at 4 AM",
+    ),
+    [
+      "12-20 wake 11:30",
+      "12-20 lunch 14:00",
+      "12-20 gym 20:30",
+      "12-20 dinner 23:15",
+      "12-20 sleep 04:00",
+    ],
+  );
+  assert.match(
+    read("On 20 December started work at 12 pm").questions[0],
+    /Not in your routine/,
+    "work is not planned on Sunday",
+  );
+  assert.deepEqual(brief("yesterday I slept at 4 am woke up at 11:30"), [
+    "12-26 sleep 04:00",
+    "12-27 wake 11:30",
+  ]);
+  assert.deepEqual(brief("December 21, at 12 pm I started work"), [
+    "12-21 work 12:00",
+  ]);
+  assert.equal(m.plainDates("31 December", TODAY), "2025-12-31");
+  // Nothing doubtful is drafted, and amounts stay for the amount reader.
+  assert.deepEqual(brief("yesterday I didn't go to gym at 8 pm"), []);
+  for (const t of [
+    "slept 2 to 9:30, 200 g paneer",
+    "how much protein remains?",
+  ])
+    assert.deepEqual(read(t), { entries: [], questions: [], rest: t });
+  assert.equal(
+    read("On 20 December gym at 8 pm. Drank 500 ml water").rest,
+    "On 2026-12-20, Drank 500 ml water",
+  );
+});
+test("a reviewed day saves with its times, keeps old notes and refuses the future", () => {
+  const db = workspace(),
+    d = back(3),
+    row = (id, time, date = d) => ({ id, title: id, date, time, source: "x" });
+  db.tasks[d + "/gym"] = { status: "Pending", note: "kept" };
+  m.applyDay(db, [row("gym", "20:45"), row("wake", "11:30")]);
+  m.schema.parse(db);
+  assert.equal(db.tasks[d + "/gym"].time, "20:45");
+  assert.equal(db.tasks[d + "/gym"].note, "kept");
+  assert.equal(db.tasks[d + "/wake"].status, "Completed");
+  assert.throws(
+    () => m.applyDay(db, [row("gym", "20:00", "2999-01-01")]),
+    /future/,
+  );
+  assert.throws(() => m.applyDay(db, [row("gym", "")]), /time/);
 });

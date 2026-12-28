@@ -22,6 +22,8 @@ import {
 } from "./model";
 import { parseAmounts } from "./amounts";
 import { AmountReview, type AmountRow } from "./AmountReview";
+import { onlyDate, parseDay, type Timed } from "./day";
+import { DayReview } from "./DayReview";
 import { PageTitle, Section, useApp } from "./ui";
 type Proposal = { id: string; note: string; date: string };
 class CoachError extends Error {
@@ -47,6 +49,9 @@ export function Coach() {
     [proposal, setProposal] = useState<Proposal | null>(null),
     [queue, setQueue] = useState<Draft[]>([]),
     [amounts, setAmounts] = useState<AmountRow[]>([]),
+    [timed, setTimed] = useState<Timed[]>([]),
+    [heard, setHeard] = useState(""),
+    [untimed, setUntimed] = useState(""),
     [rest, setRest] = useState(""),
     [clarify, setClarify] = useState<string[]>([]),
     [retry, setRetry] = useState<"ask" | "parse" | null>(null),
@@ -59,6 +64,7 @@ export function Coach() {
     [listening, setListening] = useState(false),
     [lang, language] = useState("en-IN"),
     speech = useRef<any>(null),
+    box = useRef<HTMLTextAreaElement>(null),
     alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -107,6 +113,8 @@ export function Coach() {
     setProposal(null);
     setQueue([]);
     setAmounts([]);
+    setTimed([]);
+    setUntimed("");
     setRest("");
     setClarify([]);
     setRetry(null);
@@ -116,6 +124,8 @@ export function Coach() {
     setQueue(queue.slice(1));
   }
   async function ask(q = text) {
+    speech.current?.abort();
+    setHeard("");
     clearDrafts();
     setText(q);
     setSent(null);
@@ -178,15 +188,20 @@ export function Coach() {
   async function parse() {
     const t = text.trim();
     if (!t) return;
+    speech.current?.abort();
+    setHeard("");
     clearDrafts();
     setAnswer("");
     setSent(null);
     const today = dateAt(db.profile.zone);
-    // Amounts are always read here. Only what is left over may go to the online parser.
-    const found = parseAmounts(db, t, today, clockAt(db.profile.zone)),
-      left = found.rest;
+    // Activity times and amounts are always read here. Only what is left over may go to the online parser.
+    const spoken = parseDay(db, t, today),
+      found = parseAmounts(db, spoken.rest, today, clockAt(db.profile.zone)),
+      left = onlyDate(found.rest) ? "" : found.rest;
     setAmounts(found.entries.map((e) => ({ ...e, key: newId() })));
     setRest(left);
+    setTimed(spoken.entries);
+    setUntimed(spoken.rest);
     let result = left
       ? localDrafts(db, left, today)
       : { drafts: [], questions: [] };
@@ -251,33 +266,88 @@ export function Coach() {
       };
     setProposal(result.drafts[0] || null);
     setQueue(result.drafts.slice(1));
-    setClarify([...found.questions, ...result.questions]);
+    setClarify([...spoken.questions, ...found.questions, ...result.questions]);
   }
   function dictate() {
     if (listening) {
       speech.current?.stop();
       return;
     }
+    // Typing with the keyboard's own microphone always works, so every failure leads there.
+    const useKeyboard = (why: string) => {
+      setHeard(
+        why +
+          " Tap the text box and use the microphone on your keyboard instead.",
+      );
+      box.current?.focus();
+    };
     const sr =
       (window as any).SpeechRecognition ||
       (window as any).webkitSpeechRecognition;
     if (!sr) {
-      setAnswer("Use your keyboard microphone to dictate into the text field.");
+      useKeyboard("This browser has no built-in dictation.");
       return;
     }
     const rec = new sr();
     speech.current = rec;
     rec.lang = lang;
-    rec.onresult = (e: any) =>
-      setText((v) => (v + " " + e.results[0][0].transcript).trim());
-    rec.onend = () => setListening(false);
-    rec.onerror = () => {
-      setListening(false);
-      setAnswer("Dictation unavailable. Use your keyboard microphone or type.");
+    // Keep listening through pauses, and show words as they arrive.
+    rec.continuous = true;
+    rec.interimResults = true;
+    const before = text.trim();
+    let got = false,
+      failed = false;
+    const mine = () => alive.current && speech.current === rec;
+    rec.onresult = (e: any) => {
+      if (!mine()) return;
+      let said = "";
+      for (const r of Array.from(e.results as ArrayLike<any>)) {
+        const part = String(r[0]?.transcript || "").trim();
+        // Some phones repeat everything heard so far in each result.
+        said =
+          said && part.toLowerCase().startsWith(said.toLowerCase())
+            ? part
+            : (said + " " + part).trim();
+      }
+      if (!said) return;
+      got = true;
+      clearDrafts();
+      setText((before + " " + said).trim());
     };
+    rec.onend = () => {
+      if (!mine()) return;
+      speech.current = null;
+      setListening(false);
+      if (failed) return;
+      if (got)
+        setHeard(
+          "Stopped listening. Check the text, then tap Preview log. Tap Dictate to add more.",
+        );
+      else useKeyboard("No words were heard.");
+    };
+    rec.onerror = (e: any) => {
+      if (!mine() || e?.error === "aborted" || failed) return;
+      // Silence after some speech is a normal ending.
+      if (e?.error === "no-speech" && got) return;
+      failed = true;
+      setListening(false);
+      useKeyboard(
+        e?.error === "not-allowed" || e?.error === "service-not-allowed"
+          ? "Microphone or speech recognition is blocked for ASCEND."
+          : e?.error === "network"
+            ? "Dictation needs an internet connection."
+            : e?.error === "language-not-supported"
+              ? "Dictation does not support this language here."
+              : e?.error === "no-speech"
+                ? "No words were heard."
+                : "Dictation is unavailable here.",
+      );
+    };
+    setAnswer("");
+    setHeard("Listening… say your update, then tap Stop.");
+    setListening(true);
     try {
       rec.start();
-      setListening(true);
     } catch {
       rec.onerror();
     }
@@ -287,15 +357,25 @@ export function Coach() {
       <PageTitle title="AI Coach" sub="PERSONAL GUIDANCE" />
       <Section title="Ask ASCEND" action={<Sparkles size={18} />}>
         <p>
-          Ask a question, or say what you did: food in grams, water, sleep times
-          and weight, separated by commas.
+          Ask a question, or say what you did and when: “woke up at 11:30,
+          started work at 12, gym at 8:30 pm”. Food in grams, water, sleep and
+          weight work too.
         </p>
         <label>
           Question or daily update
           <textarea
+            ref={box}
             disabled={busy}
             value={text}
             onChange={(e) => {
+              // Typing takes over from dictation, so late words cannot overwrite it.
+              if (listening) {
+                const rec = speech.current;
+                speech.current = null;
+                rec?.abort();
+                setListening(false);
+              }
+              setHeard("");
               setText(e.target.value);
               clearDrafts();
             }}
@@ -376,11 +456,21 @@ export function Coach() {
           >
             Preview log
           </button>
-          <button className="secondary" onClick={dictate}>
+          <button
+            className="secondary"
+            aria-pressed={listening}
+            disabled={busy}
+            onClick={dictate}
+          >
             <Mic size={15} />
             {listening ? "Stop" : "Dictate"}
           </button>
         </div>
+        {heard && (
+          <p className="reply" role="status">
+            {heard}
+          </p>
+        )}
         {sending && <p aria-live="polite">{sending}</p>}
         <div className="chips">
           {[
@@ -442,6 +532,18 @@ export function Coach() {
           </p>
         )}
       </Section>
+      {timed.length > 0 && (
+        <DayReview
+          rows={timed}
+          set={setTimed}
+          saved={(message) => {
+            // Leave only what is still unsaved in the box, so nothing can be added twice.
+            setTimed([]);
+            setText(amounts.length ? untimed : rest);
+            setAnswer(message);
+          }}
+        />
+      )}
       {amounts.length > 0 && (
         <AmountReview
           rows={amounts}
@@ -449,7 +551,11 @@ export function Coach() {
           saved={(message) => {
             // Leave only the unlogged part in the box, so nothing can be added twice.
             setAmounts([]);
-            setText(rest);
+            setText(
+              [...timed.map((r) => r.date + " " + r.source), rest]
+                .filter(Boolean)
+                .join(". "),
+            );
             setAnswer(message);
           }}
         />
