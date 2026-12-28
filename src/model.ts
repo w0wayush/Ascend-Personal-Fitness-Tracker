@@ -220,9 +220,19 @@ export const shift = (d: string, n: number) =>
   new Date(Date.parse(d + "T12:00Z") + 86400000 * n).toISOString().slice(0, 10);
 export const dow = (d: string) => new Date(d + "T12:00Z").getUTCDay();
 // Times before 05:00 belong to the night that follows the listed date, as the timeline shows them.
-export const isLate = (t: string) => t < "05:00";
-export const occursAt = (d: string, t: string) =>
-  (isLate(t) ? shift(d, 1) : d) + "T" + t;
+// Wind-down and sleep run later than that on some nights, so any morning time for them is the same night.
+const nightEnd = "12:00";
+export const isLate = (t: string, id = "") =>
+  t < (id === "sleep" || id === "wind" ? nightEnd : "05:00");
+export const occursAt = (d: string, t: string, id = "") =>
+  (isLate(t, id) ? shift(d, 1) : d) + "T" + t;
+/** When the previous day stops being "still going": 05:00, or three hours after a later planned bedtime. */
+export const nightEnds = (db: DB) => {
+  const t = db.rules.find((r) => r.id === "sleep")?.time || "";
+  if (!t || !isLate(t, "sleep")) return "05:00";
+  const end = String(+t.slice(0, 2) + 3).padStart(2, "0") + t.slice(2);
+  return end < "05:00" ? "05:00" : end > nightEnd ? nightEnd : end;
+};
 export const nowIn = (zone: string) => dateAt(zone) + "T" + clockAt(zone);
 export const fmt = (d: string, opts: Intl.DateTimeFormatOptions) =>
   new Date(d + "T12:00Z").toLocaleDateString("en-GB", {

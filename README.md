@@ -32,14 +32,14 @@ Select the App target, set your signing team and choose your device. The provisi
 ## Use ASCEND each day
 
 1. Open **Home** to see the next activity and daily targets. Tap a timeline row for instructions, product availability, individual product-use entries, notes, skip and time changes. Tap the circle after completing the whole activity. Earlier pending activities are labeled overdue.
-2. Use **Quick log** for food, water, training, sleep or a daily note. Portions in Nutrition use grams and each food’s values per 100 g. Add custom label values for your own products. Log sets separately when reps, load or RPE differ.
+2. Use **Quick log** for food, water, training, sleep or a daily note. Portions in Nutrition use grams and each food’s values per 100 g. Add custom label values for your own products. **Log exercise** saves a whole exercise at once, with one line for each weight or rep count. It suggests names you have used and starts from your last session.
 3. In **Routines**, change times, repeat days and weekend overrides. A blank repeat-days field pauses the routine. Care guide controls wash days, retinol and optional salicylic acid. A scheduled acid treatment moves past a retinol night. The next interval starts from that adjusted treatment date.
 4. Review supplements before activating creatine. Record relevant conditions and medications and confirm review. Product purchases remain separate decisions in **Products**. Change a conditional item’s status explicitly to put it on the shopping list.
 5. Use **Calendar** to inspect or adjust an individual occurrence. **Fitness** contains the weekly plan, the existing exercise templates, restrictions and history. **Settings** controls the profile, IANA time zone and goals. Calorie tracking is off until you set a target.
 6. In **AI Coach**, ask a schedule question or enter a daily update and tap **Preview log**. Inspect the date, action and observation, edit them, then approve or reject. Partial treatment observations can record product use without completing the entire evening routine.
 7. Use **Progress** for weight, waist, private monthly photos, skin tolerance, scalp and shedding observations, haircut history and reviews. Compare two photos in the same category. Weekly statistics use saved entries. The recovery percentage estimates sleep duration relative to the configured goal.
 
-8. Open **Insights** to see what the last four weeks of your own records show. When a pattern repeats often enough, ASCEND suggests a plan change with the records behind it and a before/after view. Approve, edit or choose Not now. Approved changes stay in **Plan history** with an Undo button.
+8. Open **Insights** to see what the last four weeks of your own records show. When a pattern repeats often enough, ASCEND suggests a plan change with the records behind it and a before/after view. Approve, edit or choose Not now. Approved changes stay in **Plan history** with an Undo button. If you ticked Sleep one day and Wake the next but logged no sleep, **Review** drafts those nights from the activity times. Nothing is saved until you choose **Add sleep**, and existing sleep entries are never replaced.
 
 ### Logging with fewer taps
 
@@ -54,7 +54,7 @@ Select the App target, set your signing team and choose your device. The provisi
 
 ### How suggestions work
 
-Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time, a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times.
+Suggestions are calculated on the device by fixed rules in `src/insights.ts`; no AI and no network are involved. They can change only four things: a routine’s time, a routine’s weekdays, which session falls on which training day, and your profile weight. Supplements, treatments, nutrition targets, goals and products cannot be changed this way. A day without entries is reported as a gap and never counted as a missed activity. Tapping a timeline circle on the current day also stores the time of the tap, which is used only to suggest more realistic times and to draft sleep for your review. Sleep and Wind down times before noon count as the evening before, so a 6:30 AM bedtime stays on the right day; other activities switch at 5 AM.
 
 ## Backup, restore and migration
 
@@ -118,7 +118,7 @@ npx playwright install chromium webkit
 npm test
 ```
 
-The tests cover all ten destinations under a light system preference at 320, 390 and 430 CSS pixels, profile editing, overflow checks, legacy import, restarts, calendar recurrence, active-ingredient spacing, inventory changes, supplement review, food and fitness logs, photo comparison, backup and invalid restore, offline reload and explicit coach approval. Thirteen server tests exercise the provider contract, retries, error classes, the reply guard (invented, uncertain and mis-dated drafts are dropped) and the supplement safety note. Ten more in `scripts/insights.test.mjs` cover the suggestion rules, and eight in `scripts/amounts.test.mjs` cover typed amounts. `scripts/live-coach.mjs <origin>` additionally checks a real provider with synthetic data only: English, Hinglish, a hedged statement and a Hindi nutrition question. Browser tests use isolated profiles without personal records.
+The tests cover all ten destinations under a light system preference at 320, 390 and 430 CSS pixels, profile editing, overflow checks, legacy import, restarts, calendar recurrence, active-ingredient spacing, inventory changes, supplement review, food and fitness logs, photo comparison, backup and invalid restore, offline reload and explicit coach approval. Thirteen server tests exercise the provider contract, retries, error classes, the reply guard (invented, uncertain and mis-dated drafts are dropped) and the supplement safety note. Fourteen more in `scripts/insights.test.mjs` cover the suggestion rules, late nights, sleep drafts and exercise names, and eight in `scripts/amounts.test.mjs` cover typed amounts. `scripts/live-coach.mjs <origin>` additionally checks a real provider with synthetic data only: English, Hinglish, a hedged statement and a Hindi nutrition question. Browser tests use isolated profiles without personal records.
 
 Web reminders require the app to be running. Native iOS schedules up to 60 upcoming pending alerts within 14 days and refreshes the queue when the app runs. Device settings control presentation. Testing on Windows covers the web runtime and synchronization of the iOS project. Signing, native notification delivery, share-sheet behavior, keyboard dictation and device installation require validation on an iPhone or Mac. Live provider responses require a configured deployment.
 
@@ -127,7 +127,7 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 31 of 31 unit and server-contract tests passed, and 61 of 62 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 35 of 35 unit and server-contract tests passed, and 67 of 68 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 

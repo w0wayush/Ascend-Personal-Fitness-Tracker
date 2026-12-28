@@ -34,6 +34,7 @@ import {
   fmt,
   planned,
   isLate,
+  nightEnds,
   lastExport,
   nowIn,
   occursAt,
@@ -61,7 +62,7 @@ import { Routines, CalendarPage, Products, Settings } from "./organize";
 import { Fitness, Nutrition, Progress, useLogger } from "./tracking";
 import { Coach } from "./coach";
 import { Insights } from "./plan";
-import { proposals } from "./insights";
+import { proposals, sleepDrafts } from "./insights";
 import "./style.css";
 const nav = {
   Home: House,
@@ -112,7 +113,12 @@ function Attention() {
       "Back to today",
       () => choose(today),
     ]);
-  else if (isLate(now) && db.history[prev])
+  else if (
+    db.history[prev] &&
+    (isLate(now) ||
+      (now < nightEnds(db) &&
+        db.tasks[today + "/wake"]?.status !== "Completed"))
+  )
     rows.push([
       "Still finishing " + fmt(prev, { weekday: "long" }) + "?",
       "Log to " + fmt(prev, { weekday: "long" }),
@@ -126,9 +132,19 @@ function Attention() {
       "Review",
       () => go("Insights"),
     ]);
-  if (
+  const nights = sleepDrafts(db, today).filter(
+    (n) => !n.odd && n.date >= shift(today, -7),
+  ).length;
+  if (nights)
+    rows.push([
+      (nights === 1 ? "1 night" : nights + " nights") +
+        " of sleep can be filled in from your activities",
+      "Review",
+      logger.nights,
+    ]);
+  else if (
     day === today &&
-    !isLate(now) &&
+    now >= nightEnds(db) &&
     !db.sleep[today] &&
     Object.keys(db.sleep).length
   )
@@ -167,12 +183,12 @@ function Dashboard() {
     done = tasks.filter((t) => t.status === "Completed").length,
     pct = Math.round((100 * done) / (tasks.length || 1)),
     ordered = [
-      ...tasks.filter((t) => !isLate(t.time)),
-      ...tasks.filter((t) => isLate(t.time)),
+      ...tasks.filter((t) => !isLate(t.time, t.id)),
+      ...tasks.filter((t) => isLate(t.time, t.id)),
     ],
     now = nowIn(db.profile.zone);
   const next = ordered.find(
-      (t) => t.status === "Pending" && occursAt(day, t.time) >= now,
+      (t) => t.status === "Pending" && occursAt(day, t.time, t.id) >= now,
     ),
     weekStart = shift(day, -((dow(day) + 6) % 7)),
     protein = totals(db, day).protein,
@@ -350,10 +366,10 @@ function Dashboard() {
               (t) =>
                 filter === "All" ||
                 (filter === "Morning"
-                  ? t.time >= "05:00" && t.time < "12:00"
+                  ? !isLate(t.time, t.id) && t.time < "12:00"
                   : filter === "Afternoon"
                     ? t.time >= "12:00" && t.time < "18:00"
-                    : t.time >= "18:00" || t.time < "05:00"),
+                    : t.time >= "18:00" || isLate(t.time, t.id)),
             )}
           />
         </Section>
@@ -486,11 +502,14 @@ function Shell({ initial }: { initial: DB }) {
   }, [today, db.history, today === day]);
   useEffect(() => {
     if (!db.profile.reminders || native) return;
-    const t = clockAt(db.profile.zone);
-    for (const r of schedule(db, today)) {
+    const now = nowIn(db.profile.zone),
+      t = now.slice(11);
+    // After midnight, last night's activities still belong to yesterday.
+    for (const r of [shift(today, -1), today].flatMap((d) =>
+      schedule(db, d).filter((x) => occursAt(d, x.time, x.id) === now),
+    )) {
       const k = today + "/" + r.id + "/" + t;
-      if (r.status !== "Pending" || r.time !== t || sent.current.has(k))
-        continue;
+      if (r.status !== "Pending" || sent.current.has(k)) continue;
       sent.current.add(k);
       toast(r.title + " · " + shortTime(t));
       if (

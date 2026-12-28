@@ -1439,3 +1439,27 @@ button.data-row > svg {
     width: 100%;
   }
 }
+.set-rows {
+  display: grid;
+  gap: 8px;
+}
+.set-rows .chips {
+  margin: 0;
+}
+.set-rows .chips button {
+  min-height: 44px;
+}
+.set-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 44px;
+  gap: 8px;
+  align-items: end;
+}
+.set-row label {
+  margin: 0;
+  font-size: 12px;
+}
+.set-row .icon-btn {
+  width: 44px;
+  height: 44px;
+}

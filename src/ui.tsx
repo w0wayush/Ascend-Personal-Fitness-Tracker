@@ -33,6 +33,7 @@ import {
   schedule,
   planned,
   isLate,
+  nightEnds,
   nowIn,
   occursAt,
   shift,
@@ -383,14 +384,14 @@ export function useTaskUpdate() {
       };
       const log = s.tasks[day + "/" + r.id],
         now = nowIn(s.profile.zone);
-      // Real timing is only known when ticking the day in progress (until 05:00 the next morning).
+      // Real timing is only known when ticking the day in progress, which can run past midnight.
       if (status !== "Completed") delete log.doneAt;
       else if (
         ticked &&
-        day ===
-          (isLate(now.slice(11))
-            ? shift(now.slice(0, 10), -1)
-            : now.slice(0, 10))
+        (day === now.slice(0, 10)
+          ? !isLate(now.slice(11))
+          : day === shift(now.slice(0, 10), -1) &&
+            (isLate(now.slice(11), r.id) || now.slice(11) < nightEnds(s)))
       )
         log.doneAt = new Date().toISOString();
     });
@@ -483,7 +484,7 @@ export function TaskList({ items }: { items: ReturnType<typeof schedule> }) {
                 {r.category}
                 {r.status !== "Pending"
                   ? " · " + r.status
-                  : occursAt(day, r.time) >= nowIn(db.profile.zone)
+                  : occursAt(day, r.time, r.id) >= nowIn(db.profile.zone)
                     ? ""
                     : day < dateAt(db.profile.zone)
                       ? " · Not recorded"

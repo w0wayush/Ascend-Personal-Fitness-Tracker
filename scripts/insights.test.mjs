@@ -8,7 +8,7 @@ globalThis.indexedDB = { open: () => ({}) };
 const bundle = await build({
   stdin: {
     contents:
-      'export * from "./src/insights";export {initial,schema,migrate,planned,shift,dow} from "./src/model";export {relevantData,localDrafts} from "./src/coach-data"',
+      'export * from "./src/insights";export {initial,schema,migrate,planned,shift,dow,isLate,occursAt,nightEnds} from "./src/model";export {relevantData,localDrafts} from "./src/coach-data"',
     resolveDir: process.cwd(),
     loader: "ts",
   },
@@ -250,4 +250,120 @@ test("on-device parsing keeps decimals and a stated past date", () => {
       ["step/hair/conditioner", back(1)],
     ],
   );
+});
+
+const done = (time) => ({ status: "Completed", note: "", time });
+test("bedtimes after 5 AM belong to the evening before, only for sleep and wind-down", () => {
+  assert.equal(m.occursAt("2026-11-12", "06:30", "sleep"), "2026-11-13T06:30");
+  assert.equal(m.occursAt("2026-11-12", "05:00", "wind"), "2026-11-13T05:00");
+  assert.equal(m.occursAt("2026-11-12", "22:30", "sleep"), "2026-11-12T22:30");
+  assert.equal(m.occursAt("2026-11-12", "06:30", "am"), "2026-11-12T06:30");
+  assert.equal(m.occursAt("2026-11-12", "04:59", "am"), "2026-11-13T04:59");
+  const db = m.initial(),
+    sleep = db.rules.find((r) => r.id === "sleep");
+  for (const [t, end] of [
+    ["02:00", "05:00"],
+    ["22:30", "05:00"],
+    ["04:30", "07:30"],
+    ["10:30", "12:00"],
+  ]) {
+    sleep.time = t;
+    assert.equal(m.nightEnds(db), end, t);
+  }
+});
+
+test("sleep is drafted from Sleep and Wake activities, never saved or overwritten", () => {
+  const db = workspace();
+  const night = (i, bed, wake) => {
+    db.tasks[back(i + 1) + "/sleep"] = done(bed);
+    db.tasks[back(i) + "/wake"] = done(wake);
+  };
+  night(10, "05:30", "12:00");
+  night(8, "23:30", "07:00");
+  night(6, "06:10", "08:10"); // Too short to be a night.
+  night(4, "04:00", "11:00");
+  db.sleep[back(4)] = {
+    bed: "03:00",
+    wake: "11:00",
+    hours: 8,
+    quality: "Good",
+  };
+  db.tasks[back(3) + "/sleep"] = done("04:00"); // No wake time on the next day.
+  night(1, "02:00", "09:45"); // Both still the planned times, so nothing is known.
+  const before = JSON.stringify(db);
+  assert.deepEqual(
+    m.sleepDrafts(db, TODAY).map((n) => [n.date, n.hours, n.odd]),
+    [
+      [back(10), 6.5, false],
+      [back(8), 7.5, false],
+      [back(6), 2, true],
+    ],
+  );
+  assert.equal(JSON.stringify(db), before, "nothing is written");
+  assert.ok(m.gaps(db, TODAY).some((g) => /is 2 hours/.test(g)));
+  // Ticking Sleep just before Wake in the morning says nothing about bedtime.
+  db.tasks[back(3) + "/sleep"] = {
+    status: "Completed",
+    note: "",
+    doneAt: ist(back(2), "10:58"),
+  };
+  db.tasks[back(2) + "/wake"] = done("11:00");
+  const late = m.sleepDrafts(db, TODAY).find((n) => n.date === back(2));
+  assert.equal(late.bed, "02:00");
+  assert.match(late.note, /Bedtime is planned/);
+});
+
+test("five steady late nights move wake, sleep and wind-down together; scattered ones do not", () => {
+  const log = (beds, wakes) => {
+    const db = workspace();
+    beds.forEach(
+      (bed, i) =>
+        (db.sleep[back(i + 1)] = {
+          bed,
+          wake: wakes[i],
+          hours: 8.2,
+          quality: "Fair",
+        }),
+    );
+    return db;
+  };
+  const db = log(
+    ["05:10", "04:10", "04:40", "06:20", "03:00"],
+    ["13:15", "12:00", "11:30", "14:30", "11:00"],
+  );
+  const p = m.proposals(db, TODAY).find((x) => x.key === "sleep-align");
+  assert.deepEqual(
+    p.changes.map((c) => [c.id, c.before, c.after]),
+    [
+      ["wake", "09:45", "12:00"],
+      ["sleep", "02:00", "04:40"],
+      ["wind", "01:00", "03:40"],
+    ],
+  );
+  m.applyChanges(db, p.changes);
+  m.schema.parse(db);
+  const wild = log(
+    ["21:00", "01:00", "05:00", "09:00", "13:00"],
+    ["05:00", "09:00", "13:00", "17:00", "21:00"],
+  );
+  assert.ok(!keys(wild).includes("sleep-align"));
+});
+
+test("exercise names share one history and sets come back line by line", () => {
+  const db = workspace();
+  const add = (date, name, sets, reps, weight) =>
+    db.workouts.push({ date, name, sets, reps, weight, rpe: 0, note: "" });
+  add(back(9), "Squat", 1, 5, 90);
+  add(back(5), "Narrow leg press", 1, 11, 65);
+  add(back(5), "Narrow leg press", 1, 11, 65);
+  add(back(5), "Narrow  Leg press ", 1, 7, 95);
+  assert.deepEqual(m.exercises(db), ["Narrow leg press", "Squat"]);
+  assert.equal(m.exerciseName(db, " NARROW LEG  PRESS"), "Narrow leg press");
+  assert.equal(m.exerciseName(db, "leg curl"), "Leg curl", "plan spelling");
+  assert.equal(m.exerciseName(db, " New  move "), "New move");
+  assert.deepEqual(m.lastSets(db, "narrow leg press", TODAY), [
+    { sets: 2, reps: 11, weight: 65 },
+    { sets: 1, reps: 7, weight: 95 },
+  ]);
+  assert.deepEqual(m.lastSets(db, "Squat", back(10)), []);
 });

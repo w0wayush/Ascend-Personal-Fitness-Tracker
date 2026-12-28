@@ -11,7 +11,14 @@ import {
   Scale,
 } from "lucide-react";
 import { dow, fmt, planned, schedule, shift, totals, type DB } from "./model";
-import { activeDays, lastTime } from "./insights";
+import {
+  activeDays,
+  exerciseName,
+  lastTime,
+  sameName,
+  sleepDrafts,
+} from "./insights";
+import { SetRows } from "./SetRows";
 import { preparePhoto } from "./photo";
 import { PrivatePhoto } from "./PrivatePhoto";
 import { noFuture, sleepHours, weighIn } from "./amounts";
@@ -29,7 +36,7 @@ function locate<T extends object>(list: T[], item: T) {
   return i;
 }
 export function useLogger() {
-  const { db, day, save, open, close, toast, go } = useApp();
+  const { db, day, today, save, open, close, toast, go } = useApp();
   const loggedDate = f("date", "Log date", day, "date", { required: true });
   function meal() {
     open({
@@ -175,16 +182,22 @@ export function useLogger() {
   }
   function sleep() {
     const saved = db.sleep[day],
+      draft = sleepDrafts(db, today).find((n) => n.date === day && !n.odd),
       latest = Object.keys(db.sleep)
         .filter((d) => d < day)
         .sort()
         .at(-1),
-      prev = saved || (latest ? db.sleep[latest] : undefined);
+      prev =
+        saved ||
+        (draft && { ...draft, quality: "Unrated" }) ||
+        (latest ? db.sleep[latest] : undefined);
     open({
       title: "Log sleep",
       body: !saved && prev && (
         <p>
-          Starts from your last logged night. Set the times you actually slept.
+          {draft
+            ? "Starts from your Sleep and Wake activities. Check the times."
+            : "Starts from your last logged night. Set the times you actually slept."}
         </p>
       ),
       remove: saved
@@ -222,64 +235,131 @@ export function useLogger() {
     });
   }
   function exercise(name = "", max?: number) {
-    const last = name ? lastTime(db, name, day, max) : null;
     open({
       title: "Log exercise",
-      body: last && (
-        <p>
-          Last time, {fmt(last.date, { day: "numeric", month: "short" })} ·{" "}
-          {last.sets} × {last.reps}
-          {last.weight ? " at " + last.weight + " kg" : ""}. {last.hint}
-        </p>
-      ),
+      body: <SetRows db={db} day={day} start={name} max={max} />,
       fields: [
         loggedDate,
-        f("name", "Exercise", name, "text", { required: true }),
-        numeric("sets", "Completed sets", last?.sets || 1, 1, 100),
-        numeric(
-          "reps",
-          "Reps per set (or seconds for holds)",
-          last?.reps || 8,
-          1,
-          9999,
-        ),
-        numeric(
-          "weight",
-          "Weight (kg, 0 for bodyweight)",
-          last?.weight || 0,
-          0,
-          1000,
-        ),
         numeric("rpe", "RPE (0 if unrecorded)", 0, 0, 10),
         f("note", "Pain or training notes", "", "textarea"),
       ],
       submit: (v) =>
         save((s) => {
-          if (
-            s.profile.restricted.some(
-              (x) => x.toLowerCase() === v.name.trim().toLowerCase(),
-            )
-          )
+          const name = exerciseName(s, v.name);
+          if (!name) throw Error("Enter an exercise.");
+          if (s.profile.restricted.some((x) => sameName(x, name)))
             throw Error(
               "This exercise is restricted. Update your restrictions before logging it.",
             );
           noFuture(s, v.date);
-          s.workouts.push({
-            date: v.date,
-            name: v.name.trim(),
-            sets: +v.sets,
-            reps: +v.reps,
-            weight: +v.weight,
-            rpe: +v.rpe,
-            note: v.note,
-          });
+          const lines: { sets: number; reps: number; weight: number }[] =
+            JSON.parse(v.lines);
+          s.workouts.push(
+            ...lines.map((line, i) => ({
+              date: v.date,
+              name,
+              ...line,
+              rpe: +v.rpe,
+              // One note for the exercise, so it is not repeated on every line.
+              note: i ? "" : v.note,
+            })),
+          );
         }),
+    });
+  }
+  // Nights worked out from the Sleep and Wake activities. Only ticked nights are saved.
+  function nights() {
+    const list = sleepDrafts(db, today).filter((n) => !n.odd);
+    open({
+      title: "Review sleep",
+      body: (
+        <>
+          <p>
+            Each night uses the times on your Sleep and Wake activities. Correct
+            them, or untick a night to leave it out.
+          </p>
+          {list.map((n, i) => {
+            const label =
+              fmt(shift(n.date, -1), { day: "numeric", month: "short" }) +
+              " to " +
+              fmt(n.date, { day: "numeric", month: "short" });
+            return (
+              <fieldset className="session-row" key={n.date}>
+                <label className="inline">
+                  <input type="checkbox" name={"on" + i} defaultChecked />
+                  <strong>{label}</strong>
+                </label>
+                <div className="two">
+                  <label>
+                    Bedtime
+                    <input
+                      type="time"
+                      name={"bed" + i}
+                      aria-label={label + " bedtime"}
+                      defaultValue={n.bed}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Wake time
+                    <input
+                      type="time"
+                      name={"wake" + i}
+                      aria-label={label + " wake time"}
+                      defaultValue={n.wake}
+                      required
+                    />
+                  </label>
+                </div>
+                <small>
+                  About {n.hours} h{n.note && " · " + n.note}
+                </small>
+              </fieldset>
+            );
+          })}
+        </>
+      ),
+      action: "Add sleep",
+      submit: async (v) => {
+        const chosen = list.flatMap((n, i) =>
+          v["on" + i]
+            ? [{ date: n.date, bed: v["bed" + i], wake: v["wake" + i] }]
+            : [],
+        );
+        if (!chosen.length) throw Error("Tick at least one night.");
+        const hours = await Promise.all(
+          chosen.map((n) => sleepHours(db.profile.zone, n.date, n.bed, n.wake)),
+        );
+        await save((s) => {
+          for (const [i, n] of chosen.entries()) {
+            noFuture(s, n.date);
+            // An entry you made yourself always wins.
+            if (s.sleep[n.date])
+              throw Error(
+                "Sleep for " +
+                  fmt(n.date, { day: "numeric", month: "short" }) +
+                  " was logged meanwhile. Close and review again.",
+              );
+            s.sleep[n.date] = {
+              bed: n.bed,
+              wake: n.wake,
+              hours: hours[i],
+              quality: "Unrated",
+            };
+          }
+        });
+        toast(
+          (chosen.length === 1 ? "1 night" : chosen.length + " nights") +
+            " added.",
+        );
+      },
     });
   }
   function editWorkout(w: DB["workouts"][number]) {
     open({
       title: "Edit " + w.name,
       fields: [
+        f("name", "Exercise", w.name, "text", { required: true }),
         { ...loggedDate, value: w.date },
         numeric("sets", "Completed sets", w.sets, 1, 100),
         numeric(
@@ -296,7 +376,11 @@ export function useLogger() {
       submit: (v) =>
         save((s) => {
           noFuture(s, v.date);
-          Object.assign(s.workouts[locate(s.workouts, w)], {
+          const i = locate(s.workouts, w),
+            typed = v.name.trim().replace(/\s+/g, " ");
+          if (!typed) throw Error("Enter an exercise.");
+          Object.assign(s.workouts[i], {
+            name: typed,
             date: v.date,
             sets: +v.sets,
             reps: +v.reps,
@@ -493,6 +577,7 @@ export function useLogger() {
     water,
     fixWater,
     sleep,
+    nights,
     exercise,
     editWorkout,
     session,
@@ -960,7 +1045,10 @@ export function Progress() {
       .sort((a, b) => a.date.localeCompare(b.date)),
     records = new Map<string, number>();
   for (const w of db.workouts)
-    records.set(w.name, Math.max(w.weight, records.get(w.name) || 0));
+    records.set(
+      exerciseName(db, w.name),
+      Math.max(w.weight, records.get(exerciseName(db, w.name)) || 0),
+    );
   const ds = Array.from({ length: 7 }, (_, i) => shift(day, i - 6)),
     used = activeDays(db, ds),
     track = used.flatMap((d) => schedule(db, d));
