@@ -1198,6 +1198,13 @@ button.data-row > svg {
   .mark svg {
     width: 23px;
   }
+  /* Free Netlify sites pin a badge to the bottom right. Keep the buttons above it. */
+  :root {
+    --badge: 0px;
+  }
+  :root:has(#nl-badge-frame) {
+    --badge: 64px;
+  }
   .bottom-nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1207,7 +1214,8 @@ button.data-row > svg {
     backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
     padding: 5px max(4px, env(safe-area-inset-right))
-      max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+      max(6px, env(safe-area-inset-bottom), var(--badge))
+      max(4px, env(safe-area-inset-left));
     z-index: 5;
   }
   .bottom-nav button {
@@ -1225,7 +1233,8 @@ button.data-row > svg {
   .more-sheet {
     position: fixed;
     display: block;
-    inset: auto 8px calc(64px + env(safe-area-inset-bottom)) 8px;
+    inset: auto 8px calc(64px + max(env(safe-area-inset-bottom), var(--badge)))
+      8px;
     background: #1b252a;
     border: 1px solid #444e51;
     padding: 18px;
@@ -1242,11 +1251,11 @@ button.data-row > svg {
   }
   main {
     padding: 19px max(16px, env(safe-area-inset-right))
-      calc(88px + env(safe-area-inset-bottom))
+      calc(88px + max(env(safe-area-inset-bottom), var(--badge)))
       max(16px, env(safe-area-inset-left));
   }
   .toast {
-    bottom: calc(76px + env(safe-area-inset-bottom));
+    bottom: calc(76px + max(env(safe-area-inset-bottom), var(--badge)));
   }
   .home-grid {
     grid-template-columns: minmax(0, 1.55fr) minmax(205px, 1fr);
