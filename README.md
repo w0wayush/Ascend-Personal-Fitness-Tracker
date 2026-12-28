@@ -108,6 +108,10 @@ node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 
 Set it as `ASCEND_ACCESS_CODE` in the Netlify site’s environment variables and redeploy. The app asks for it the first time the online coach refuses a request, keeps it on that device only, and leaves it out of backups.
 
+### Deploying from a private repository
+
+On some Netlify plans, a private repository only builds when Netlify recognises the author of the newest commit. If a deploy says “Unrecognized Git contributor”, push to `ascend-app` and merge it into `main` on GitHub while signed in as the site owner. Free sites may also show a “Powered by Netlify” badge; the app keeps its bottom buttons above it.
+
 The user explicitly enables online AI. Questions send the typed question and a limited daily summary. Parsing first reads amounts of food, water, sleep and weight on the device, then sends the remaining text, date and allowed activity IDs and names. The server requests `store: false`, has a per-IP rate-limit configuration, and never receives local photos through the coach interface. The provider’s own data handling terms still apply. Device or browser speech recognition can use its own speech service. On devices without web speech recognition, use iOS keyboard dictation.
 
 ## Verification and limits
