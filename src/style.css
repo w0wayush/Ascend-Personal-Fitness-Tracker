@@ -855,7 +855,7 @@ main > .actions {
 }
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 8px;
 }
 .stat-grid.wide {
@@ -1002,6 +1002,13 @@ textarea {
 }
 .select > svg {
   color: var(--mu);
+}
+.select-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  pointer-events: auto;
+  cursor: pointer;
 }
 .select-list {
   z-index: 20;

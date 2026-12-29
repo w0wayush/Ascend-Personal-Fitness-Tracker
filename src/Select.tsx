@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as Radix from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 export type Option = string | { value: string; label: string };
@@ -24,6 +25,7 @@ export function Select({
 }) {
   const trigger = useRef<HTMLButtonElement>(null),
     [own, setOwn] = useState(initial ?? ""),
+    [open, setOpen] = useState(false),
     [box, setBox] = useState<HTMLElement | null>(null),
     list = options.map((o) =>
       typeof o === "string" ? { value: o, label: o } : o,
@@ -41,10 +43,12 @@ export function Select({
           setOwn(unseal(v));
           onChange?.(unseal(v));
         }}
-        onOpenChange={() =>
+        open={open}
+        onOpenChange={(on) => {
           // An open form sits above the page, so its list has to live inside it.
-          setBox(trigger.current?.closest("dialog") ?? null)
-        }
+          if (on) setBox(trigger.current?.closest("dialog") ?? null);
+          setOpen(on);
+        }}
       >
         <Radix.Trigger
           ref={trigger}
@@ -58,6 +62,20 @@ export function Select({
           </span>
           <ChevronDown size={18} />
         </Radix.Trigger>
+        {/* Safari sends no click from the blocked page, so a tap beside the list needs somewhere to land. */}
+        {open &&
+          createPortal(
+            <div
+              className="select-cover"
+              aria-hidden="true"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+              }}
+            />,
+            box ?? document.body,
+          )}
         <Radix.Portal container={box}>
           <Radix.Content
             className="select-list"

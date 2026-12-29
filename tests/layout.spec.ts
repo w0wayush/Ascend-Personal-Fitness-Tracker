@@ -67,3 +67,33 @@ test("forms, dropdowns, dates and times stay inside a small iPhone", async ({
   await page.goto("/#settings");
   await expect(page.locator("input[type=file]").first()).toBeHidden();
 });
+
+test("a tap beside an open dropdown closes only the dropdown", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    viewport: { width: 375, height: 667 },
+  });
+  const list = page.locator(".select-list");
+  for (const inForm of [true, false]) {
+    await page.goto(inForm ? "/#routines" : "/#progress");
+    if (inForm) await page.locator(".list-row").first().tap();
+    const field = page
+      .locator(inForm ? "dialog .select" : "main .select")
+      .first();
+    for (let i = 0; i < 2; i++) {
+      await field.tap();
+      await expect(list).toBeVisible();
+      await page.touchscreen.tap(187, 12);
+      await expect(list).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(inForm ? 1 : 0);
+    }
+    await field.tap();
+    await list.getByRole("option").nth(1).tap();
+    await expect(list).toHaveCount(0);
+    if (inForm) await page.getByRole("button", { name: "Cancel" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.close();
+});
