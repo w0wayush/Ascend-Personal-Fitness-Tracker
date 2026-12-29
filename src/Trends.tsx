@@ -36,7 +36,7 @@ export function trends(db: DB, today: string, span: number): Trend[] {
     {
       title: "Sleep",
       unit: "h",
-      color: "#b8a8c9",
+      color: "#a99bd6",
       kind: "bars",
       goal: db.profile.sleepGoal,
       points: over((d) => db.sleep[d]?.hours),
@@ -44,7 +44,7 @@ export function trends(db: DB, today: string, span: number): Trend[] {
     {
       title: "Protein",
       unit: "g",
-      color: "#d8c29b",
+      color: "#e0b15a",
       kind: "bars",
       goal: db.profile.protein,
       running: true,
@@ -53,7 +53,7 @@ export function trends(db: DB, today: string, span: number): Trend[] {
     {
       title: "Water",
       unit: "L",
-      color: "#8fb3c2",
+      color: "#6fa9cf",
       kind: "bars",
       goal: db.profile.water,
       running: true,
@@ -62,7 +62,7 @@ export function trends(db: DB, today: string, span: number): Trend[] {
     {
       title: "Weight",
       unit: "kg",
-      color: "#a3bb9e",
+      color: "#5cc48a",
       kind: "line",
       points: over((d) => weights.get(d)),
     },

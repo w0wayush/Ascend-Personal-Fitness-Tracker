@@ -221,33 +221,16 @@ function Dashboard() {
   );
   return (
     <>
-      <div className="home-heading">
-        <div className="eyebrow">
-          <i className="gold-line" />
-          PERSONAL DASHBOARD
-        </div>
-        <span className="date-top">
-          <CalendarDays size={15} />
-          {fmt(day, {
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          })}
-        </span>
-      </div>
-      <div className="hero">
-        <div className="hero-copy">
-          <span className="hero-label">
-            <Mountain size={16} /> DAILY OVERVIEW
+      <div className="page-title">
+        <div>
+          <span className="eyebrow">
+            {fmt(day, { weekday: "long", day: "numeric", month: "long" })}
           </span>
-          <h1>
-            Your daily ascent<span>.</span>
-          </h1>
-          <button className="hero-button" onClick={logger.quick}>
-            <Plus size={15} /> Quick log
-          </button>
+          <h1>{day === today ? "Today" : fmt(day, { weekday: "long" })}</h1>
         </div>
+        <button className="primary" onClick={logger.quick}>
+          <Plus size={16} /> Quick log
+        </button>
       </div>
       <div className="now">
         <svg viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
@@ -573,9 +556,9 @@ function Shell({ initial }: { initial: DB }) {
       </a>
       <aside className="sidebar">
         <Brand />
-        <div className="nav-label">WORKSPACE</div>
+        <div className="nav-label">Workspace</div>
         <nav>{menuItems.slice(0, 8).map(navButton)}</nav>
-        <div className="nav-label">PERSONAL</div>
+        <div className="nav-label">Personal</div>
         <nav>{menuItems.slice(8).map(navButton)}</nav>
         <button className="profile" onClick={() => go("Settings")}>
           <b>{db.profile.name[0]}</b>
@@ -597,7 +580,7 @@ function Shell({ initial }: { initial: DB }) {
             <Brand />
           </div>
           <div className="top-right">
-            <span className="device">
+            <span className={"device" + (online ? "" : " off")}>
               <i />
               {online ? "Local workspace" : "Offline"}
             </span>

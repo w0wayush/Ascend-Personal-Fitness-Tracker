@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { Supplements } from "./Supplements";
 import {
   lastExport,
@@ -269,7 +270,7 @@ export function Routines() {
     <>
       <PageTitle
         title="Routines"
-        sub="DAILY PRACTICE"
+        sub="Daily practice"
         action={
           <button className="primary" onClick={() => edit()}>
             <Plus size={16} />
@@ -301,8 +302,14 @@ export function Routines() {
                     : dayNames(r.days) || "Paused"}
                   {r.weekend &&
                     r.weekend !== r.time &&
-                    r.days.some((d) => [0, 6].includes(d)) &&
-                    " · Weekends " + shortTime(r.weekend)}
+                    r.days.some((d) => [0, 6].includes(d)) && (
+                      <>
+                        {" · "}
+                        <span className="whole">
+                          Weekends {shortTime(r.weekend)}
+                        </span>
+                      </>
+                    )}
                   {r.monthDay ? " · Monthly on day " + r.monthDay : ""}
                   {r.id === "supp" ? " · " + p.supp : ""}
                 </small>
@@ -350,26 +357,26 @@ export function Routines() {
             </p>
             <label>
               Selected body moisturizer
-              <select
+              <Select
+                label="Selected body moisturizer"
                 value={db.bodyMoisturizer}
-                onChange={(e) => {
-                  const id = e.target.value;
+                onChange={(id) => {
                   save((s) => {
                     s.bodyMoisturizer = id;
                   }).catch((err) =>
                     open({ title: "Could not save", body: String(err) }),
                   );
                 }}
-              >
-                <option value="">No moisturizer selected</option>
-                {db.products
-                  .filter((p) => p.category === "Body moisturizer")
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} · {p.status}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: "", label: "No moisturizer selected" },
+                  ...db.products
+                    .filter((p) => p.category === "Body moisturizer")
+                    .map((p) => ({
+                      value: p.id,
+                      label: p.name + " · " + p.status,
+                    })),
+                ]}
+              />
             </label>
             <small>
               Add your specific moisturizer in Products using the Body
@@ -443,7 +450,7 @@ export function CalendarPage() {
   }
   return (
     <>
-      <PageTitle title="Calendar" sub="YOUR SCHEDULE" />
+      <PageTitle title="Calendar" sub="Your schedule" />
       <Section
         title={fmt(day, { month: "long", year: "numeric" })}
         action={
@@ -589,7 +596,7 @@ export function Products() {
     <>
       <PageTitle
         title="Products"
-        sub="PERSONAL INVENTORY"
+        sub="Personal inventory"
         action={
           <button className="primary" onClick={() => edit()}>
             <Plus size={16} />
@@ -622,14 +629,13 @@ export function Products() {
           />
         </label>
         {items.map((p) => (
-          <div key={p.id}>
+          <div className="product" key={p.id}>
             <button className="list-row" onClick={() => edit(p)}>
               <Tile category={p.category} />
               <span>
                 <strong>{p.name}</strong>
                 <small>
-                  {p.brand} · {p.status}
-                  {p.size ? " · " + p.size : ""}
+                  {[p.brand, p.status, p.size].filter(Boolean).join(" · ")}
                 </small>
               </span>
               <ChevronRight size={16} />
@@ -793,7 +799,7 @@ export function Settings() {
   }
   return (
     <>
-      <PageTitle title="Settings" sub="YOUR WORKSPACE" />
+      <PageTitle title="Settings" sub="Your workspace" />
       <Section
         title="Personal profile"
         action={<LinkBtn onClick={profile}>Edit profile</LinkBtn>}

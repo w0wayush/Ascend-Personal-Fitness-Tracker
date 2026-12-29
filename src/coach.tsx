@@ -6,6 +6,7 @@
   topics,
   type Draft,
 } from "./coach-data";
+import { Select } from "./Select";
 import { localAnswer } from "./coach-answers";
 import {
   CLOCK,
@@ -516,7 +517,7 @@ export function Coach() {
   }
   return (
     <>
-      <PageTitle title="AI Coach" sub="PERSONAL GUIDANCE" />
+      <PageTitle title="AI Coach" sub="Personal guidance" />
       <Section title="Ask ASCEND" action={<Sparkles size={18} />}>
         <p>
           Ask a question, or say what you did and when: “woke up at 7:30,
@@ -653,10 +654,15 @@ export function Coach() {
         </div>
         <label>
           Dictation language
-          <select value={lang} onChange={(e) => language(e.target.value)}>
-            <option value="en-IN">English (India)</option>
-            <option value="hi-IN">Hindi (India)</option>
-          </select>
+          <Select
+            label="Dictation language"
+            value={lang}
+            onChange={language}
+            options={[
+              { value: "en-IN", label: "English (India)" },
+              { value: "hi-IN", label: "Hindi (India)" },
+            ]}
+          />
         </label>
         <small>Dictation may use your device’s speech provider.</small>
         {sent && (
@@ -729,42 +735,42 @@ export function Coach() {
           )}
           <label>
             Activity
-            <select
+            <Select
+              label="Activity"
               value={proposal.id}
-              onChange={(e) => setProposal({ ...proposal, id: e.target.value })}
-            >
-              <option value="note">Append daily observation</option>
-              {observed
-                .filter(
-                  ([id]) =>
-                    !available.some(
-                      (r) =>
-                        id.startsWith("step/" + r.id + "/") &&
-                        r.products.includes(id.split("/")[2]),
-                    ),
-                )
-                .map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label} · observed use
-                  </option>
-                ))}
-              {available.flatMap((r) =>
-                r.products.map((id) => (
-                  <option
-                    key={r.id + "/" + id}
-                    value={"step/" + r.id + "/" + id}
-                  >
-                    Record use · {db.products.find((p) => p.id === id)?.name} (
-                    {r.title})
-                  </option>
-                )),
-              )}
-              {available.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Mark complete · {t.title}
-                </option>
-              ))}
-            </select>
+              onChange={(id) => setProposal({ ...proposal, id })}
+              options={[
+                { value: "note", label: "Append daily observation" },
+                ...observed
+                  .filter(
+                    ([id]) =>
+                      !available.some(
+                        (r) =>
+                          id.startsWith("step/" + r.id + "/") &&
+                          r.products.includes(id.split("/")[2]),
+                      ),
+                  )
+                  .map(([id, label]) => ({
+                    value: id,
+                    label: label + " · observed use",
+                  })),
+                ...available.flatMap((r) =>
+                  r.products.map((id) => ({
+                    value: "step/" + r.id + "/" + id,
+                    label:
+                      "Record use · " +
+                      db.products.find((p) => p.id === id)?.name +
+                      " (" +
+                      r.title +
+                      ")",
+                  })),
+                ),
+                ...available.map((t) => ({
+                  value: t.id,
+                  label: "Mark complete · " + t.title,
+                })),
+              ]}
+            />
           </label>
           <label>
             Date

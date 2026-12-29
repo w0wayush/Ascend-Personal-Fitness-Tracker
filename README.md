@@ -77,6 +77,7 @@ Safari, Home Screen installs and native apps can have separate storage. To move 
 | Files | Responsibility |
 | --- | --- |
 | `index.html`, `src/main.tsx`, `src/style.css`, `src/ui.tsx` | React shell, responsive navigation, dashboard, accessible dialogs, task actions and always-dark appearance |
+| `src/Select.tsx` | The one dropdown used everywhere, built on Radix Select and sized to the space on screen |
 | `src/model.ts`, `src/catalog.ts`, `src/training.ts` | Zod schemas, IndexedDB transactions, migration, recurrence, frozen daily schedules, products, food and original exercise templates |
 | `src/organize.tsx` | Recurring routines, care guide, supplement review, calendar, inventory, backup and settings |
 | `src/tracking.tsx` | Nutrition, training, recovery, check-ins, comparison and analytics |
@@ -87,7 +88,7 @@ Safari, Home Screen installs and native apps can have separate storage. To move 
 | `src/photo.ts` | Reduces camera photos and drops their location data before saving |
 | `src/coach.tsx`, `netlify/functions/ascend-ai.mjs` | Local answers, voice input, opt-in online questions and structured proposals with explicit approval |
 | `src/device.ts`, `capacitor.config.json`, `ios/` | Native notification scheduling, backup sharing and Xcode project |
-| `manifest.webmanifest`, `sw.js`, `scripts/offline.mjs`, `icons/`, `public/ridge.jpg` | PWA metadata, generated versioned offline cache, original app icons and locally bundled hero image |
+| `manifest.webmanifest`, `sw.js`, `scripts/offline.mjs`, `icons/` | PWA metadata, generated versioned offline cache, original app icons and locally bundled hero image |
 | `package*.json`, `tsconfig.json`, `netlify.toml` | Dependencies, type checking, build and hosting configuration |
 | `playwright.config.ts`, `tests/`, `scripts/server.test.mjs` | Browser, migration, mobile layout, privacy and server-contract tests |
 
@@ -135,7 +136,7 @@ The mountain image is bundled locally from [Unsplash](https://images.unsplash.co
 
 ### Verified results, 28 December 2026
 
-On Windows: the production build succeeded, 43 of 43 unit and server-contract tests passed, and 77 of 78 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
+On Windows: the production build succeeded, 43 of 43 unit and server-contract tests passed, and 81 of 82 browser cases passed across Chromium and iPhone-sized WebKit. The remaining case is the landscape check, which is skipped in Chromium by design and passes in WebKit. `scripts/live-coach.mjs` also passed against the real Groq provider through the local preview server, using synthetic records only. The deployed Netlify function was not tested. The full audit is in [docs/AUDIT_2026-12-28.md](docs/AUDIT_2026-12-28.md).
 
 ### ASCEND 2.1 data safety
 

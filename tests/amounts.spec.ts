@@ -23,7 +23,7 @@ test("typed amounts are reviewed, edited and saved together", async ({
   await expect(rows.nth(0)).toContainText("36 g protein");
   await expect(
     page.getByRole("combobox", { name: "Activity", exact: true }),
-  ).toHaveValue("step/hair/conditioner");
+  ).toHaveAttribute("data-value", "step/hair/conditioner");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 700 });
     expect(

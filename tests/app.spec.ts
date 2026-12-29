@@ -1,3 +1,4 @@
+import { pick } from "./pick";
 import { test, expect, type Page } from "@playwright/test";
 const route = async (page: Page, name: string) => {
   await page.goto("/#" + name);
@@ -111,7 +112,7 @@ test("task controls, conflict warning, quick log and restart", async ({
   await page.getByText("Save changes").click();
   await expect(page.getByRole("alert")).toContainText("Another reminder");
   await page.getByLabel("Scheduled time").fill("10:05");
-  await page.getByLabel("Activity status").selectOption("Skipped");
+  await pick(page.getByLabel("Activity status"), "Skipped");
   await page.getByLabel("Notes").fill("Travel day");
   await save(page);
   await page.getByText("Quick log", { exact: true }).click();
@@ -165,9 +166,7 @@ test("food, workout, sleep, real progress and export restore", async ({
 }) => {
   await route(page, "nutrition");
   await page.getByRole("button", { name: "Log food" }).click();
-  await page
-    .getByRole("combobox", { name: "Food", exact: true })
-    .selectOption("Tofu");
+  await pick(page.getByRole("combobox", { name: "Food", exact: true }), "Tofu");
   await page.getByLabel("Portion (g)").fill("200");
   await save(page);
   await expect(page.getByText("16 g protein", { exact: true })).toBeVisible();
@@ -203,16 +202,14 @@ test("supplements gated, coach proposals editable and explicit", async ({
   await route(page, "routines");
   await page.getByRole("button", { name: "Supplements", exact: true }).click();
   await page.getByText("Review regimen").click();
-  await page.getByLabel("Regimen status").selectOption("Approved");
+  await pick(page.getByLabel("Regimen status"), "Approved");
   await page.getByText("Save changes").click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page
     .getByLabel("Medical conditions, including kidney disease")
     .fill("None");
   await page.getByLabel("Current medications").fill("None");
-  await page
-    .getByLabel("Conditions and medicines reviewed")
-    .selectOption("Yes");
+  await pick(page.getByLabel("Conditions and medicines reviewed"), "Yes");
   await save(page);
   await route(page, "ai-coach");
   const input = page.getByLabel("Question or daily update");
@@ -220,7 +217,7 @@ test("supplements gated, coach proposals editable and explicit", async ({
   await page.getByRole("button", { name: /^(Mark my day|Log this)$/ }).click();
   await expect(
     page.getByRole("combobox", { name: "Activity", exact: true }),
-  ).toHaveValue("supp");
+  ).toHaveAttribute("data-value", "supp");
   await page.getByText("Reject", { exact: true }).click();
   await route(page, "home");
   await expect(
@@ -254,7 +251,7 @@ test("offline navigation and log survive reload", async ({ page, context }) => {
   });
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator("h1")).toHaveText("Your daily ascent.");
+  await expect(page.locator("h1")).toHaveText("Today");
   await route(page, "nutrition");
   await page.getByText("Log water", { exact: true }).click();
   await save(page);
