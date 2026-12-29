@@ -150,7 +150,7 @@ export function Insights() {
   );
   return (
     <>
-      <PageTitle title="Insights" sub="LEARNED FROM YOUR HISTORY" />
+      <PageTitle title="Insights" sub="Learned from your history" />
       <Section
         title="Suggested plan changes"
         action={<span className="count">{list.length}</span>}

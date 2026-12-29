@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useState } from "react";
 import {
   Activity,
@@ -635,7 +636,7 @@ export function Fitness() {
   }
   return (
     <>
-      <PageTitle title="Fitness" sub="TRAINING JOURNAL" action={<DayInput />} />
+      <PageTitle title="Fitness" sub="Training journal" action={<DayInput />} />
       <Section
         title={session.split(" — ").pop() || session}
         action={<LinkBtn onClick={configure}>Edit plan</LinkBtn>}
@@ -753,7 +754,7 @@ export function Nutrition() {
     <>
       <PageTitle
         title="Nutrition"
-        sub="FOOD & HYDRATION"
+        sub="Food & hydration"
         action={<DayInput />}
       />
       <Section title="Daily totals">
@@ -1056,7 +1057,7 @@ export function Progress() {
     <>
       <PageTitle
         title="Progress"
-        sub="YOUR FIELD JOURNAL"
+        sub="Your field journal"
         action={<DayInput />}
       />
       <div className="actions">
@@ -1133,18 +1134,16 @@ export function Progress() {
       <Section title="Photo comparison">
         <label>
           Photo category
-          <select
+          <Select
+            label="Photo category"
             value={kind}
-            onChange={(e) => {
-              setKind(e.target.value);
+            onChange={(k) => {
+              setKind(k);
               setBefore("");
               setAfter("");
             }}
-          >
-            {["Face", "Hairline", "Physique"].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+            options={["Face", "Hairline", "Physique"]}
+          />
         </label>
         {photos.length >= 2 ? (
           <div className="comparison">
@@ -1157,13 +1156,15 @@ export function Progress() {
               return (
                 <label key={i}>
                   {String(tuple[2])}
-                  <select value={val} onChange={(e) => set(e.target.value)}>
-                    {photos.map((p, j) => (
-                      <option key={j} value={j}>
-                        {p.date} · {j + 1}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    label={String(tuple[2])}
+                    value={val}
+                    onChange={set}
+                    options={photos.map((p, j) => ({
+                      value: String(j),
+                      label: p.date + " · " + (j + 1),
+                    }))}
+                  />
                   <PrivatePhoto
                     value={photos[+val]?.photo}
                     alt={kind + " on " + photos[+val]?.date}

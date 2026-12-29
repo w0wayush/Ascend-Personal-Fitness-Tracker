@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { supplementEnabled } from "./model";
 import { week } from "./catalog";
 import {
@@ -162,11 +163,14 @@ export function FormDialog({
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
+    // Otherwise the close button starts out ringed, as if it had been chosen.
+    el.focus();
     return () => el.close();
   }, []);
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -212,15 +216,12 @@ export function FormDialog({
               <label key={f.key}>
                 {f.label}
                 {f.options ? (
-                  <select
+                  <Select
                     name={f.key}
-                    defaultValue={f.value}
-                    required={f.required}
-                  >
-                    {f.options.map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </select>
+                    label={f.label}
+                    initial={String(f.value ?? "")}
+                    options={f.options}
+                  />
                 ) : f.type === "textarea" ? (
                   <textarea
                     name={f.key}

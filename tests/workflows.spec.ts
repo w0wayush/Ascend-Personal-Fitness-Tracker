@@ -1,3 +1,4 @@
+import { pick } from "./pick";
 import { test, expect } from "@playwright/test";
 test("retinol and acid never coincide, weekend care and weekday overrides follow configuration", async ({
   page,
@@ -68,17 +69,19 @@ test("private photo comparison, food catalog, product approval and exercise rest
   await page.getByLabel("protein (g per 100 g)").fill("12");
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.getByRole("button", { name: "Log food" }).click();
-  await page
-    .getByRole("combobox", { name: "Food", exact: true })
-    .selectOption("House tofu");
+  await pick(
+    page.getByRole("combobox", { name: "Food", exact: true }),
+    "House tofu",
+  );
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("12 g protein")).toBeVisible();
   await page.goto("/#products");
   await page.getByRole("button", { name: "Conditional", exact: true }).click();
   await page.locator(".list-row").filter({ hasText: "Whey" }).click();
-  await page
-    .getByRole("combobox", { name: "Purchase status" })
-    .selectOption("Need to purchase");
+  await pick(
+    page.getByRole("combobox", { name: "Purchase status" }),
+    "Need to purchase",
+  );
   await page.getByRole("button", { name: "Save changes" }).click();
   await page
     .getByRole("button", { name: "Shopping list", exact: true })

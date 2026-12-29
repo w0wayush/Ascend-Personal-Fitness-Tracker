@@ -1,3 +1,4 @@
+import { Select } from "./Select";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { applyAmounts, type Amount } from "./amounts";
@@ -138,14 +139,12 @@ export function AmountReview({
                   <>
                     <label>
                       Food
-                      <select
+                      <Select
+                        label="Food"
                         value={r.food}
-                        onChange={(e) => edit(r.key, { food: e.target.value })}
-                      >
-                        {db.foods.map((f) => (
-                          <option key={f.name}>{f.name}</option>
-                        ))}
-                      </select>
+                        onChange={(food) => edit(r.key, { food })}
+                        options={db.foods.map((f) => f.name)}
+                      />
                     </label>
                     {number("grams", "Portion (g)", r.grams, 10000)}
                   </>
@@ -172,18 +171,18 @@ export function AmountReview({
                     </label>
                     <label>
                       Sleep quality
-                      <select
+                      <Select
+                        label="Sleep quality"
                         value={r.quality}
-                        onChange={(e) =>
-                          edit(r.key, { quality: e.target.value })
-                        }
-                      >
-                        {["Unrated", "Poor", "Fair", "Good", "Excellent"].map(
-                          (q) => (
-                            <option key={q}>{q}</option>
-                          ),
-                        )}
-                      </select>
+                        onChange={(quality) => edit(r.key, { quality })}
+                        options={[
+                          "Unrated",
+                          "Poor",
+                          "Fair",
+                          "Good",
+                          "Excellent",
+                        ]}
+                      />
                     </label>
                   </>
                 )}

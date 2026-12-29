@@ -1,3 +1,4 @@
+import { pick } from "./pick";
 import { test, expect, type Page } from "@playwright/test";
 // Synthetic records only, written straight into the app's own IndexedDB store.
 const seed = (page: Page, body: string) =>
@@ -204,9 +205,7 @@ test("a restore can be undone and a verified link keeps its provenance", async (
   await page
     .getByRole("textbox", { name: "Purchase URL" })
     .fill("https://example.com/mine");
-  await page
-    .getByLabel("I checked this purchase URL and variant")
-    .selectOption("Yes");
+  await pick(page.getByLabel("I checked this purchase URL and variant"), "Yes");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto("/#settings");

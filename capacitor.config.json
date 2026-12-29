@@ -2,10 +2,10 @@
   "appId": "app.ascend.personal",
   "appName": "ASCEND",
   "webDir": "dist",
-  "backgroundColor": "#0e1519",
+  "backgroundColor": "#191919",
   "ios": {
     "contentInset": "never",
-    "backgroundColor": "#0e1519",
+    "backgroundColor": "#191919",
     "preferredContentMode": "mobile"
   },
   "plugins": {
